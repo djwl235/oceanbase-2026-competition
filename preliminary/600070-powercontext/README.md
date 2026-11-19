@@ -27,4 +27,12 @@ PYTHONPATH="$PWD/src" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
 | 原文证据选择 | `make test-evidence` |
 | 单 SQL 混合检索 | `make test-hybrid` |
 
-固定版本 `85917a76e9899975272aae1dd6827d8ca85c20be`，赛时 **240/240**，含仓库准备。保留 [上游许可](UPSTREAM-LICENSE) 和 [源码来源声明](THIRD_PARTY_NOTICES.md)。 [上游公开题面和自测](https://github.com/oceanbase/powercontext/tree/dab240063bfcfa7917898dc44da4baadb3747bd0/competition)
+固定版本 `85917a76e9899975272aae1dd6827d8ca85c20be`，赛时 **240/240**，含仓库准备。本次从公开基线还原后，10 组共 **95 项**公开用例均通过。混合检索组首次在 WSL 上启动嵌入式 seekdb 时失败，在新的临时目录中单独复跑通过。
+
+若仅需复跑该组，在产品目录使用一个新的 Linux 临时目录。
+
+~~~bash
+TMPDIR="$(mktemp -d)" make -C competition test-hybrid
+~~~
+
+保留 [上游许可](UPSTREAM-LICENSE) 和 [源码来源声明](THIRD_PARTY_NOTICES.md)。 [上游公开题面和自测](https://github.com/oceanbase/powercontext/tree/dab240063bfcfa7917898dc44da4baadb3747bd0/competition)

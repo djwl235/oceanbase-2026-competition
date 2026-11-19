@@ -9,7 +9,7 @@
 | 题号 | 题目与入口 | 运行方式 | 验证结果 |
 | --- | --- | --- | --- |
 | 600069 | [seekdb SQL 扩展](preliminary/600069-seekdb-sql/) | 应用补丁，构建 seekdb，逐组运行 AI 函数、文件 SQL 和 AI 列用例 | 赛时 160/160，归档补丁校验通过 |
-| 600070 | [PowerContext](preliminary/600070-powercontext/) | 应用补丁，运行 10 组公开代码自测 | 赛时 240/240，含仓库准备 |
+| 600070 | [PowerContext](preliminary/600070-powercontext/) | 应用补丁，运行 10 组公开代码自测 | 赛时 240/240，复测 95 项通过 |
 | 600071 | [seekdb 基础实践](preliminary/600071-seekdb-practice/) | 启动独立 seekdb 实例，运行 SQL 并查看公开协作流程 | 赛时 30/30，原生实例 SQL 和版本读取通过 |
 | 600072 | [AMD 向量索引](preliminary/600072-amd/) | 应用补丁，运行 CPU 契约测试。GPU 构建使用 ROCm 与 hipVS | 赛时 20/20，桥接层 CPU 测试通过 |
 | 600073 | [阶跃星辰](preliminary/600073-stepfun/) | 安装依赖，下载固定模型，启动浏览器和 seekdb 服务 | 赛时 20/20，复测 6 项和 Vite 构建通过 |
