@@ -1,7 +1,15 @@
-# 版权声明
+# 版权与致谢
 
-Copyright © 2026 雏草姬万岁队伍的各贡献者。保留各自原创贡献的所有权利。
+Copyright © 2026 雏草姬万岁队伍的各贡献者。各贡献者保留原创贡献的权利，已按上游或文件附带许可发布的材料适用相应许可。
 
-本仓库是 2026 OceanBase 数据库大赛项目的公开复现快照。Liangyu Kong（东北大学计算机科学与工程学院）维护此公开归档。公开访问及 GitHub 平台提供的功能遵循 GitHub 服务条款。超出适用法律及平台条款的复制、修改或再分发，应取得相应权利人许可。
+Liangyu Kong（东北大学计算机科学与工程学院）维护本公开归档。OceanBase、seekdb 及比赛名称用于说明项目来源。各项权利安排遵循原始声明及适用条款。
 
-OceanBase、seekdb 及比赛名称用于标识项目来源。官方通信协议与测试样例由 OceanBase 发布，使用时适用上游声明。 [官方赛题仓库](https://github.com/oceanbase/seekdb/tree/f4d4e26653af823a7601668802f80e374ad6643c) · [GitHub 服务条款](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)
+| 材料 | 权利说明 |
+| --- | --- |
+| MiniVectorDB 和队伍原创应用 | 保留各贡献者的权利。目录内随附许可适用于其所注明的内容。 |
+| seekdb、AMD 和 PowerContext 补丁 | 上游文件的版权与许可继续适用。各题目录保留原许可文本，适用的 NOTICE 和第三方来源另附。 |
+| Dify 运行依赖 | Dify 核心从上游取得。原样随附的 LangGenius 签名插件适用 Apache-2.0；插件、模型和 llama.cpp 的许可文本见 [Dify 许可目录](preliminary/600076-dify/runtime/licenses/)。 |
+| ModelScope Skill | 适用其附带的 [LICENSE](preliminary/600075-modelscope/LICENSE)。 |
+| 浏览器嵌入模型 | 安装脚本从上游下载锁定修订的模型，适用上游模型卡所列许可。模型权重按锁定清单校验。 |
+
+上游来源 [seekdb](https://github.com/oceanbase/seekdb) · [PowerContext](https://github.com/oceanbase/powercontext) · [Dify](https://github.com/langgenius/dify) · [Dify 官方插件](https://github.com/langgenius/dify-official-plugins) · [MiniLM 模型](https://huggingface.co/Xenova/all-MiniLM-L6-v2)

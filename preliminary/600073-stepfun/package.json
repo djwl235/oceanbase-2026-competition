@@ -1,0 +1,21 @@
+{
+  "name": "course-vectors-local",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5176",
+    "server": "node server.mjs",
+    "build": "vite build",
+    "test": "node --test",
+    "prepare-model": "node scripts/prepare-model.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "seekdb": "1.4.0",
+    "mysql2": "3.24.6"
+  },
+  "devDependencies": { "vite": "8.3.5" },
+  "engines": { "node": ">=22.12.0" }
+}

@@ -1,0 +1,541 @@
+app:
+  description: 和AI共创云海奇遇；PowerContext保存并召回玩家设定。
+  icon: 🗝️
+  icon_background: '#DFEEE9'
+  icon_type: emoji
+  mode: advanced-chat
+  name: 失物档案馆
+  use_icon_as_answer_icon: false
+dependencies:
+- current_identifier: null
+  type: marketplace
+  value:
+    marketplace_plugin_unique_identifier: langgenius/openai_api_compatible:0.0.73@4cf123ffaa4556f079bed6c47f3a462cc825504b859b183239e74eb19136a4b5
+    version: null
+kind: app
+site:
+  chat_color_theme: null
+  chat_color_theme_inverted: false
+  copyright: null
+  custom_disclaimer: ''
+  default_language: zh-Hans
+  description: null
+  icon: 🗝️
+  icon_background: '#DFEEE9'
+  icon_type: emoji
+  input_placeholder: null
+  privacy_policy: null
+  show_workflow_steps: true
+  title: 失物档案馆
+  use_icon_as_answer_icon: false
+version: 0.7.0
+workflow:
+  conversation_variables: []
+  environment_variables:
+  - description: 本地档案服务地址，按实际网络配置
+    id: detective-url
+    name: detective_url
+    selector:
+    - env
+    - detective_url
+    value: http://172.29.246.20:8768
+    value_type: string
+  - description: 与DETECTIVE_TOKEN一致
+    id: detective-token
+    name: detective_token
+    selector:
+    - env
+    - detective_token
+    value: ''
+    value_type: secret
+  features:
+    file_upload:
+      enabled: false
+    opening_statement: 欢迎来到漂浮在云海中的失物档案馆。告诉我你带着什么、想去哪里，一起开始奇遇。换个新对话，我仍能从长期档案找到你留下的设定。
+    retriever_resource:
+      enabled: false
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions:
+    - 我随身带着一枚刻着北斗的木质船票，我要去雾海灯塔。
+    - 你还记得我随身带着什么吗？
+    suggested_questions_after_answer:
+      enabled: false
+    text_to_speech:
+      enabled: false
+      language: ''
+      voice: ''
+  graph:
+    nodes:
+    - id: start
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: start
+        title: 开始
+        variables: []
+      position:
+        x: 0
+        y: 250
+      positionAbsolute:
+        x: 0
+        y: 250
+      sourcePosition: right
+      targetPosition: left
+      width: 244
+      height: 120
+      selected: false
+    - id: request
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 关联玩家与安全编码
+        code_language: python3
+        code: "import hashlib, json\ndef main(player: str, query: str, conversation:\
+          \ str, turn: float) -> dict:\n    if not query.strip() or len(query)>500:\n\
+          \        raise ValueError(\"请用不超过500字的线索开始本轮冒险。\")\n    identity=json.dumps([conversation,turn,query],ensure_ascii=False,separators=(\"\
+          ,\",\":\"))\n    value={\"player\":player,\"query\":query,\"request_id\"\
+          :hashlib.sha256(identity.encode()).hexdigest()}\n    return {\"request\"\
+          :json.dumps(value,ensure_ascii=False)}\n"
+        variables:
+        - variable: player
+          value_selector:
+          - sys
+          - user_id
+          value_type: string
+        - variable: query
+          value_selector:
+          - sys
+          - query
+          value_type: string
+        - variable: conversation
+          value_selector:
+          - sys
+          - conversation_id
+          value_type: string
+        - variable: turn
+          value_selector:
+          - sys
+          - dialogue_count
+          value_type: number
+        outputs:
+          request:
+            type: string
+            children: null
+      position:
+        x: 290
+        y: 250
+      positionAbsolute:
+        x: 290
+        y: 250
+      sourcePosition: right
+      targetPosition: left
+      width: 244
+      height: 120
+      selected: false
+    - id: search
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        authorization:
+          type: no-auth
+        body:
+          data:
+          - key: ''
+            type: text
+            value: '{{#request.request#}}'
+          type: json
+        headers: 'Content-Type:application/json
+
+          Authorization:Bearer {{#env.detective_token#}}'
+        method: post
+        params: ''
+        retry_config:
+          max_retries: 2
+          retry_enabled: true
+          retry_interval: 1000
+        ssl_verify: true
+        timeout:
+          connect: 10
+          read: 60
+          write: 20
+        title: PowerContext读取长期档案
+        type: http-request
+        url: '{{#env.detective_url#}}/search'
+      position:
+        x: 580
+        y: 250
+      positionAbsolute:
+        x: 580
+        y: 250
+      sourcePosition: right
+      targetPosition: left
+      width: 244
+      height: 120
+      selected: false
+    - id: context
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 核对真实档案
+        code_language: python3
+        code: "import json\ndef main(body: str, status: int) -> dict:\n    if int(status)!=200:\n\
+          \        raise ValueError(\"暂时无法读取长期档案，请稍后重试。\")\n    value=json.loads(body)\n\
+          \    memory=json.dumps({\"玩家原话\":[x[\"text\"] for x in value[\"facts\"]],\"\
+          上一段故事\":value[\"last_story\"]},ensure_ascii=False)\n    return {\"memory\"\
+          :memory,\"archive\":body,\"count\":value[\"grounded_count\"]}\n"
+        variables:
+        - variable: body
+          value_selector:
+          - search
+          - body
+          value_type: string
+        - variable: status
+          value_selector:
+          - search
+          - status_code
+          value_type: number
+        outputs:
+          memory:
+            type: string
+            children: null
+          archive:
+            type: string
+            children: null
+          count:
+            type: number
+            children: null
+      position:
+        x: 870
+        y: 250
+      positionAbsolute:
+        x: 870
+        y: 250
+      sourcePosition: right
+      targetPosition: left
+      width: 244
+      height: 120
+      selected: false
+    - id: llm
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: llm
+        title: AI共创下一幕
+        context:
+          enabled: false
+          variable_selector: []
+        memory: null
+        model:
+          provider: langgenius/openai_api_compatible/openai_api_compatible
+          name: detective-qwen-1.5b
+          mode: chat
+          completion_params:
+            max_tokens: 384
+            temperature: 0.6
+        prompt_template:
+        - role: system
+          text: '你是失物档案馆的故事旁白。这是一场发生在云海群岛的虚构冒险，不是现实旅行指南。每次写2至4句情景，并以一个可供玩家选择的行动问题结尾。玩家原话是已确认设定；有变更时以最新原话为准。你可以创造配角、环境和挑战，不把自创内容说成玩家早已说过的事实。被问到往事时先准确引用档案；档案没有就说尚未记录。
+
+            【PowerContext长期档案】
+
+            {{#context.memory#}}'
+        - role: user
+          text: '{{#sys.query#}}'
+        vision:
+          enabled: false
+        variables: []
+      position:
+        x: 1160
+        y: 250
+      positionAbsolute:
+        x: 1160
+        y: 250
+      sourcePosition: right
+      targetPosition: left
+      width: 244
+      height: 120
+      selected: false
+    - id: remember_request
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 安全编码并保护空档案
+        code_language: python3
+        code: "\"\"\"Small factual boundary shared with the story Chatflow Code node.\"\
+          \"\"\nimport re\n\n\ndef recall_question(query):\n    return bool(re.search(r\"\
+          (?:记得|回忆|上次|以前|之前|曾经).*(?:什么|哪|谁|吗|么|[?？])|\"\n                        \
+          \  r\"(?:带|物件|物品|名字).{0,12}(?:什么|哪|谁)|\"\n                          r\"\
+          (?:什么|哪|谁).{0,12}(?:带|物件|物品|名字)\", query))\n\n\ndef player_statement(query):\n\
+          \    if recall_question(query):\n        return False\n    if re.search(r\"\
+          我(?:随身)?(?:带着|携带|带了)|我叫|我的名字是|我把|现在我|我现在\", query):\n        return True\n\
+          \    return not bool(re.search(r\"什么|哪里|是谁|吗|么|[?？]\", query))\n\n\ndef\
+          \ grounded_recall(query, facts):\n    \"\"\"Quote recorded player input\
+          \ rather than ask a small model to resolve facts.\"\"\"\n    if not recall_question(query):\n\
+          \        return None\n    texts = [x[\"text\"] for x in facts]\n    if not\
+          \ texts:\n        return \"档案馆还没有你已确认的往期设定。告诉我一件随身物品或一位同行者，就能开启冒险；之后换个新对话也能找回这段记录。\"\
+          \n    if re.search(r\"带|物件|物品\", query):\n        matching = [x for x in\
+          \ texts if re.search(r\"带着|携带|带了|改带|随身带\", x)]\n        if matching:\n \
+          \           return \"关于随身物品，你最近一次留下的原话是：\\n“\" + matching[-1] + \"”\"\n\
+          \    if re.search(r\"名字|我叫|我是谁\", query):\n        matching = [x for x in\
+          \ texts if re.search(r\"我叫|我的名字是\", x)]\n        if matching:\n        \
+          \    return \"关于名字，你最近一次留下的原话是：\\n“\" + matching[-1] + \"”\"\n    return\
+          \ \"长期档案保存了这些玩家原话（按先后顺序，后续变更以较新的原话为准）：\\n\" + \"\\n\".join(\"“\" + x + \"\
+          ”\" for x in texts)\n\nimport json\ndef main(request: str, archive: str,\
+          \ text: str) -> dict:\n    value=json.loads(request)\n    memory=json.loads(archive)\n\
+          \    if not isinstance(text,str) or not text.strip():\n        raise ValueError(\"\
+          本轮没有生成有效故事，档案尚未写入。\")\n    answer=text.strip()\n    recalled=grounded_recall(value[\"\
+          query\"], memory[\"facts\"])\n    if recalled is not None:\n        answer=recalled\n\
+          \    value[\"answer\"]=answer\n    return {\"request\":json.dumps(value,ensure_ascii=False)}\n"
+        variables:
+        - variable: request
+          value_selector:
+          - request
+          - request
+          value_type: string
+        - variable: archive
+          value_selector:
+          - context
+          - archive
+          value_type: string
+        - variable: text
+          value_selector:
+          - llm
+          - text
+          value_type: string
+        outputs:
+          request:
+            type: string
+            children: null
+      position:
+        x: 1450
+        y: 250
+      positionAbsolute:
+        x: 1450
+        y: 250
+      sourcePosition: right
+      targetPosition: left
+      width: 244
+      height: 120
+      selected: false
+    - id: remember
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        authorization:
+          type: no-auth
+        body:
+          data:
+          - key: ''
+            type: text
+            value: '{{#remember_request.request#}}'
+          type: json
+        headers: 'Content-Type:application/json
+
+          Authorization:Bearer {{#env.detective_token#}}'
+        method: post
+        params: ''
+        retry_config:
+          max_retries: 2
+          retry_enabled: true
+          retry_interval: 1000
+        ssl_verify: true
+        timeout:
+          connect: 10
+          read: 60
+          write: 20
+        title: PowerContext保存本轮
+        type: http-request
+        url: '{{#env.detective_url#}}/remember'
+      position:
+        x: 1740
+        y: 250
+      positionAbsolute:
+        x: 1740
+        y: 250
+      sourcePosition: right
+      targetPosition: left
+      width: 244
+      height: 120
+      selected: false
+    - id: render
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: code
+        title: 读取实际保存凭证
+        code_language: python3
+        code: "import json\ndef main(body: str, status: int) -> dict:\n    if int(status)!=200:\n\
+          \        raise ValueError(\"本轮故事尚未获得档案保存凭证，请重试。\")\n    value=json.loads(body)\n\
+          \    return {\"answer\":value[\"answer\"],\"revision\":str(value[\"memory_ref\"\
+          ][\"revision\"]),\"reference\":json.dumps(value[\"memory_ref\"],ensure_ascii=False)}\n"
+        variables:
+        - variable: body
+          value_selector:
+          - remember
+          - body
+          value_type: string
+        - variable: status
+          value_selector:
+          - remember
+          - status_code
+          value_type: number
+        outputs:
+          answer:
+            type: string
+            children: null
+          revision:
+            type: string
+            children: null
+          reference:
+            type: string
+            children: null
+      position:
+        x: 2030
+        y: 250
+      positionAbsolute:
+        x: 2030
+        y: 250
+      sourcePosition: right
+      targetPosition: left
+      width: 244
+      height: 120
+      selected: false
+    - id: answer
+      type: custom
+      data:
+        desc: ''
+        selected: false
+        type: answer
+        title: 故事与保存确认
+        answer: '{{#render.answer#}}
+
+
+          📚 已保存到长期档案 · 第{{#render.revision#}}版'
+        variables: []
+      position:
+        x: 2320
+        y: 250
+      positionAbsolute:
+        x: 2320
+        y: 250
+      sourcePosition: right
+      targetPosition: left
+      width: 244
+      height: 120
+      selected: false
+    edges:
+    - id: start-request
+      type: custom
+      source: start
+      target: request
+      sourceHandle: source
+      targetHandle: target
+      zIndex: 0
+      data:
+        sourceType: start
+        targetType: code
+        isInIteration: false
+        isInLoop: false
+    - id: request-search
+      type: custom
+      source: request
+      target: search
+      sourceHandle: source
+      targetHandle: target
+      zIndex: 0
+      data:
+        sourceType: code
+        targetType: http-request
+        isInIteration: false
+        isInLoop: false
+    - id: search-context
+      type: custom
+      source: search
+      target: context
+      sourceHandle: source
+      targetHandle: target
+      zIndex: 0
+      data:
+        sourceType: http-request
+        targetType: code
+        isInIteration: false
+        isInLoop: false
+    - id: context-llm
+      type: custom
+      source: context
+      target: llm
+      sourceHandle: source
+      targetHandle: target
+      zIndex: 0
+      data:
+        sourceType: code
+        targetType: llm
+        isInIteration: false
+        isInLoop: false
+    - id: llm-remember_request
+      type: custom
+      source: llm
+      target: remember_request
+      sourceHandle: source
+      targetHandle: target
+      zIndex: 0
+      data:
+        sourceType: llm
+        targetType: code
+        isInIteration: false
+        isInLoop: false
+    - id: remember_request-remember
+      type: custom
+      source: remember_request
+      target: remember
+      sourceHandle: source
+      targetHandle: target
+      zIndex: 0
+      data:
+        sourceType: code
+        targetType: http-request
+        isInIteration: false
+        isInLoop: false
+    - id: remember-render
+      type: custom
+      source: remember
+      target: render
+      sourceHandle: source
+      targetHandle: target
+      zIndex: 0
+      data:
+        sourceType: http-request
+        targetType: code
+        isInIteration: false
+        isInLoop: false
+    - id: render-answer
+      type: custom
+      source: render
+      target: answer
+      sourceHandle: source
+      targetHandle: target
+      zIndex: 0
+      data:
+        sourceType: code
+        targetType: answer
+        isInIteration: false
+        isInLoop: false
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.7
+  rag_pipeline_variables: []

@@ -1,0 +1,8 @@
+{
+  "mode": "api",
+  "base_url": "https://your-provider.example/v1",
+  "model": "your-provider-model-id",
+  "api_key_env": "OB_LLM_API_KEY",
+  "context_size": 8192,
+  "max_tokens": 384
+}

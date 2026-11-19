@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>课程证据库 · Course Vectors</title></head>
+<body><div class="shell">
+  <header><a class="brand" href="/">CV<span>课程证据库</span></a><span class="eyebrow">LOCAL FIRST / STUDY NOTES</span><span id="backend" class="badge">模型尚未加载</span></header>
+  <main><section class="intro"><p class="kicker">把知识留下，把出处找回</p><h1>让复习，<br><em>从找到证据开始。</em></h1><p class="lede">笔记在 seekdb 中保存，向量在浏览器本地生成。<br>输入一个问题，找回相关段落和它的出处。</p><div class="promise"><span>01 本地向量化</span><span>02 数据库混合检索</span><span>03 原文可回查</span></div></section>
+  <section class="workspace"><div class="section-top"><h2>你的课程资料</h2><span id="database">正在连接 seekdb…</span></div>
+    <div class="collection-row"><label>资料集<input id="collection" value="course-notes" maxlength="50"></label><button id="switch" class="secondary">切换资料集</button><button id="load">加载本地模型</button></div>
+    <p id="model-note" class="small">固定版本 MiniLM · 384 维 · 以英文课程资料进行验证；中文效果尚未评估。</p>
+    <div class="drop"><div><span class="file-mark">＋</span><strong>导入你的复习笔记</strong><p>支持 .txt / .md；同名文件再次导入会替换旧内容</p></div><input id="files" type="file" multiple accept=".txt,.md"><button id="sample" class="secondary">试试 6 张课程卡片</button></div>
+    <div class="query"><label for="query">你想找什么？</label><div><input id="query" placeholder="Why can two-phase commit block after a coordinator crash?"><button id="search">检索证据 <span>↗</span></button></div></div>
+    <p id="status" role="status">先加载模型，再导入资料。首次加载读取本机模型文件，不调用云端推理。</p>
+    <div class="stats"><span id="counts">0 份资料 · 0 个段落</span><span id="timing">等待第一次检索</span></div>
+    <div id="results" class="results"><p class="empty">证据会出现在这里。<br><small>每条结果都保留文档名、段落和检索依据。</small></p></div>
+    <details><summary>验证与性能记录</summary><p class="small">在同一浏览器/同一课程卡片与查询集上比较 FP32、INT8/q8。记录量化前后实际文件体积、Recall@3、nDCG@3和分阶段耗时；结果只来自本次运行。会临时加载完整精度模型。</p><button id="evaluate" class="secondary">运行量化与批处理对照</button><button id="export" class="secondary">导出本次记录</button><pre id="metrics">尚未执行对照。</pre></details>
+  </section></main><footer><span>课程证据库 / OceanBase StepFun 本地应用</span><span>模型计算在浏览器 · 数据保存在 seekdb</span></footer>
+</div><script type="module" src="/main.mjs"></script></body></html>

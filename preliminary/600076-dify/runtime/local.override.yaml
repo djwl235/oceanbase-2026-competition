@@ -1,0 +1,145 @@
+# Local-only Dify 1.18.0 overrides. Persistent data uses this Compose project's named volumes.
+services:
+  init_permissions:
+    restart: "no"
+    volumes:
+      - detective_dify_storage:/app/api/storage
+  api:
+    restart: unless-stopped
+    volumes:
+      - detective_dify_storage:/app/api/storage
+    mem_limit: 1g
+    cpus: 1.0
+  worker:
+    restart: unless-stopped
+    volumes:
+      - detective_dify_storage:/app/api/storage
+    mem_limit: 768m
+    cpus: 1.0
+  api_websocket:
+    restart: unless-stopped
+    volumes:
+      - detective_dify_storage:/app/api/storage
+    mem_limit: 768m
+    cpus: 0.5
+  web:
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+  db_postgres:
+    restart: unless-stopped
+    volumes:
+      - detective_dify_postgres:/var/lib/postgresql/data
+    mem_limit: 256m
+    cpus: 0.5
+  redis:
+    restart: unless-stopped
+    volumes:
+      - detective_dify_redis:/data
+    mem_limit: 128m
+    cpus: 0.3
+  sandbox:
+    restart: unless-stopped
+    volumes:
+      - detective_dify_sandbox_dependencies:/dependencies
+      - detective_dify_sandbox_config:/conf
+    mem_limit: 256m
+    cpus: 0.5
+  plugin_daemon:
+    restart: unless-stopped
+    ports: !reset []
+    volumes:
+      - detective_dify_plugins:/app/storage
+    mem_limit: 256m
+    cpus: 0.5
+  agent_backend:
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+  nginx:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:${DETECTIVE_WEB_PORT:-18080}:80"
+    mem_limit: 64m
+    cpus: 0.3
+  ssrf_proxy:
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.3
+  detective_memory:
+    build:
+      context: ../../../database-detective
+      dockerfile: Dockerfile
+    environment:
+      DETECTIVE_TOKEN: ${DETECTIVE_TOKEN:?Run prepare_local.py first}
+      DETECTIVE_DB: /data/detective.db
+      STORY_MODEL_URL: http://detective_story_model:8080
+    volumes:
+      - detective_memory_data:/data
+    ports:
+      - "127.0.0.1:${DETECTIVE_MEMORY_PORT:-18768}:8768"
+    networks:
+      default:
+        ipv4_address: ${DETECTIVE_MEMORY_IP:-172.29.246.20}
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 0.5
+  detective_story_model:
+    profiles: [local-model]
+    image: ghcr.io/ggml-org/llama.cpp@sha256:099ccff8379e3e4ea585320a82cb36ee108731be84cf89b93d1ea88bf7afb0c8
+    depends_on:
+      api:
+        condition: service_healthy
+    command:
+      - --model
+      - /models/qwen2.5-1.5b-instruct-q4_k_m.gguf
+      - --alias
+      - detective-qwen-1.5b
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "2048"
+      - --threads
+      - "2"
+      - --threads-batch
+      - "2"
+      - --parallel
+      - "1"
+      - --batch-size
+      - "64"
+      - --ubatch-size
+      - "32"
+      - --n-gpu-layers
+      - "0"
+      - --no-webui
+      - --no-warmup
+      - --jinja
+    volumes:
+      - ../../../.runtime/models:/models:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 1280m
+    memswap_limit: 1280m
+    cpus: 2.0
+    restart: unless-stopped
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DETECTIVE_SUBNET:-172.29.246.0/24}
+volumes:
+  detective_dify_storage:
+  detective_dify_postgres:
+  detective_dify_redis:
+  detective_dify_sandbox_dependencies:
+  detective_dify_sandbox_config:
+  detective_dify_plugins:
+  detective_memory_data:

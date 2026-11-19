@@ -1,0 +1,12 @@
+["langgenius/dify-api:1.18.0"] ["langgenius/dify-api@sha256:0120970fb4ea59aa328d63b7dda635cccc071efb8aae470cd07115a026dbffd3"] sha256:0120970fb4ea59aa328d63b7dda635cccc071efb8aae470cd07115a026dbffd3
+["langgenius/dify-web:1.18.0"] ["langgenius/dify-web@sha256:e55a6bf1addf109c3655567663f906624f0980061efed864e0f07d23c71fa385"] sha256:e55a6bf1addf109c3655567663f906624f0980061efed864e0f07d23c71fa385
+["langgenius/dify-agent-backend:1.18.0"] ["langgenius/dify-agent-backend@sha256:80d638d7114bb0fbe954952e37da1f464b61969ff870c0b173963b9f2b91e06e"] sha256:80d638d7114bb0fbe954952e37da1f464b61969ff870c0b173963b9f2b91e06e
+["langgenius/dify-plugin-daemon:0.6.10-local"] ["langgenius/dify-plugin-daemon@sha256:34412a22d1e1d1a6c73727fef88cffbcdd9be7a21bf9ad3076b4bf5c1b88fd9b"] sha256:34412a22d1e1d1a6c73727fef88cffbcdd9be7a21bf9ad3076b4bf5c1b88fd9b
+["langgenius/dify-sandbox:0.2.15"] ["langgenius/dify-sandbox@sha256:750e1111426ef31a9217b81c98cccfb750f17b182af3221102e420afa9f0928e"] sha256:750e1111426ef31a9217b81c98cccfb750f17b182af3221102e420afa9f0928e
+["postgres:15-alpine"] ["postgres@sha256:54e0dd8e8cddcdbb9156c2486eed5a43eccb7214d7c6828097d41ce049fb3984"] sha256:54e0dd8e8cddcdbb9156c2486eed5a43eccb7214d7c6828097d41ce049fb3984
+["redis:6-alpine"] ["redis@sha256:63d5174750e285bc3069c4519c53c8b6de6ebe70715140a6c9d21d6f04b77319"] sha256:63d5174750e285bc3069c4519c53c8b6de6ebe70715140a6c9d21d6f04b77319
+["nginx:latest"] ["nginx@sha256:5ab5b0b01097420873a3f3330f44248e34a3c2a3e8d5ee30658aeae8cb7435da"] sha256:5ab5b0b01097420873a3f3330f44248e34a3c2a3e8d5ee30658aeae8cb7435da
+["ubuntu/squid:latest"] ["ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029"] sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
+["busybox:latest"] ["busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"] sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+Built team bridge ob-detective-personal-v7-detective_memory sha256:4788210912ce254b3bda095f2f2feafef2db6d02d76a40572ce4580e7cc54446
+ghcr.io/ggml-org/llama.cpp@sha256:099ccff8379e3e4ea585320a82cb36ee108731be84cf89b93d1ea88bf7afb0c8 b12063

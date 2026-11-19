@@ -1,0 +1,14 @@
+{
+  "plugin_unique_identifier": "langgenius/openai_api_compatible:0.0.73@4cf123ffaa4556f079bed6c47f3a462cc825504b859b183239e74eb19136a4b5",
+  "package_file": "vendor/openai_api_compatible-0.0.73.difypkg",
+  "bytes": 546020,
+  "sha256": "a3c6524f183083e0f6f57ac50f201700fd019e786bd1971249ef086adcb70008",
+  "authorized_category": "langgenius",
+  "publisher": "LangGenius, Inc.",
+  "source_repository": "https://github.com/langgenius/dify-official-plugins",
+  "official_marketplace": "https://marketplace.dify.ai/plugins/langgenius/openai_api_compatible",
+  "license": "Apache-2.0",
+  "license_source": "https://raw.githubusercontent.com/langgenius/dify-official-plugins/main/LICENSE",
+  "license_sha256": "b75dccdfc92f744ad96e740a5ed39d5243cf3bd89667f95fb98c633d32e2e20f",
+  "package_modified": false
+}

@@ -1,0 +1,10 @@
+.runtime/
+.venv/
+runtime/.env
+runtime/*.secrets.json
+runtime/*.local.json
+runtime/.*.tmp
+database-detective/.*.tmp
+runtime/data/
+__pycache__/
+runtime/runtime-info.json

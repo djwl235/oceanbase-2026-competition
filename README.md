@@ -1,71 +1,30 @@
-# MiniVectorDB
+# 2026 OceanBase 数据库大赛复现归档
 
-MiniVectorDB 是「雏草姬万岁」队伍为 2026 OceanBase 数据库大赛加赛题一实现的单机向量数据库。它以 C++17 实现 SQL 子集、过滤向量检索、事务和崩溃恢复，通过标准输入和标准输出交换 JSON Lines。 [官方赛题入口](https://open.oceanbase.com/train/detail/21?questionId=600081)
+**雏草姬万岁** · **Liangyu Kong** · **东北大学计算机科学与工程学院**
 
-## 构建与运行
+这是单独的公开复现仓库，收录初赛 11 题和加赛 MiniVectorDB 的复现入口，初赛正式总分为 **620/620**。生态项目可从各自目录运行，内核项目使用固定上游提交和源码补丁还原。 [赛事主页](https://open.oceanbase.com/train/detail/21)
 
-使用 Linux 或 WSL。原生构建需要 GCC、CMake 3.16+ 和 Python 3，Python 用于验证。
+## 初赛
 
-~~~bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMVDB_TESTS=ON
-cmake --build build --parallel 2
-~~~
+| 题号 | 题目与入口 | 运行方式 | 验证结果 |
+| --- | --- | --- | --- |
+| 600069 | [seekdb SQL 扩展](preliminary/600069-seekdb-sql/) | 应用补丁，构建 seekdb，逐组运行 AI 函数、文件 SQL 和 AI 列用例 | 赛时 160/160，归档补丁校验通过 |
+| 600070 | [PowerContext](preliminary/600070-powercontext/) | 应用补丁，运行 10 组公开代码自测 | 赛时 240/240，含仓库准备 |
+| 600071 | [seekdb 基础实践](preliminary/600071-seekdb-practice/) | 启动独立 seekdb 实例，运行 SQL 并查看公开协作流程 | 赛时 30/30，原生实例 SQL 和版本读取通过 |
+| 600072 | [AMD 向量索引](preliminary/600072-amd/) | 应用补丁，运行 CPU 契约测试。GPU 构建使用 ROCm 与 hipVS | 赛时 20/20，桥接层 CPU 测试通过 |
+| 600073 | [阶跃星辰](preliminary/600073-stepfun/) | 安装依赖，下载固定模型，启动浏览器和 seekdb 服务 | 赛时 20/20，复测 6 项和 Vite 构建通过 |
+| 600074 | [高德地图](preliminary/600074-gaode/) | 在有高德地图工具的环境加载 Skill | 赛时 20/20 |
+| 600075 | [ModelScope](preliminary/600075-modelscope/) | 启动课程资料服务，导入样例后运行 Skill 客户端 | 赛时 20/20，复测真实 seekdb 与 HTTP 原文回查通过 |
+| 600076 | [Dify · 异界档案馆](preliminary/600076-dify/) | 启动 Dify、档案服务和本地 CPU 模型，运行端到端验证器 | 赛时 20/20，主 DSL 与后端复测 10 项通过 |
+| 600077 | [MiniMax](preliminary/600077-minimax/) | 运行 seekdb 与 PowerContext 的上下文重启验证，按需接入 MiniMax API | 赛时 20/20，复测 35 项通过 |
+| 600078 | [Qoder](preliminary/600078-qoder/) | 创建数据库并启动资料检索与复习卡网页 | 赛时 20/20，复测 25 项通过 |
+| 600080 | [seekdb 全文索引优化](preliminary/600080-seekdb-fts/) | 应用补丁，运行批写回归和全文索引用例 | 赛时 50/50，归档补丁校验通过 |
 
-下面从空目录写入三行数据，再执行带过滤条件的精确近邻查询。
+## 加赛
 
-~~~bash
-data="$(mktemp -d)"
-./build/minivectordb --data-dir "$data" <<'JSONL'
-{"id":1,"op":"execute","sql":"CREATE TABLE docs (id BIGINT PRIMARY KEY, category VARCHAR(16), embedding VECTOR(2));"}
-{"id":2,"op":"execute","sql":"INSERT INTO docs VALUES (1,'db','[3,4]'),(2,'db','[0,0]'),(3,'web','[0,0]');"}
-{"id":3,"op":"execute","search_mode":"exact","sql":"SELECT id, L2_DISTANCE(embedding, '[0,0]') AS distance FROM docs WHERE category = 'db' ORDER BY distance, id LIMIT 1;"}
-{"id":4,"op":"shutdown"}
-JSONL
-~~~
+| 题目与入口 | 运行方式 | 验证结果 |
+| --- | --- | --- |
+| [MiniVectorDB · 600081](playoff/minivectordb.md) | 在仓库根目录使用 CMake 或 Docker 构建，通过 JSON Lines 执行 SQL 和向量检索 | CMake、PGO、官方公开用例 20/20 和崩溃恢复通过 |
+| [MiniVectorDB · 性能与 Prompt 实验](playoff/minivectordb.md#prompt-专项实验) | 使用固定随机种子的合成负载和公开用例复核查询正确性、性能及持久化 | 精确检索与 Python 暴力搜索抽查一致 |
 
-进程完成恢复后输出 `{"type":"ready"}`，查询 `id=3` 返回列 `["id","distance"]` 和行 `[[2,0]]`。重新启动时传入同一个 `--data-dir` 即可读取已提交的数据。 [官方 STDIO 协议](https://github.com/oceanbase/seekdb/blob/f4d4e26653af823a7601668802f80e374ad6643c/STDIO_PROTOCOL.md)
-
-容器构建使用 Ubuntu 24.04 和 GCC。构建时运行仓库内的 `train.cpp` 生成固定随机种子的训练负载，为二进制应用基于运行剖面的编译优化（PGO）。
-
-~~~bash
-docker build -t minivectordb:local .
-docker run --rm -i --mount "type=bind,src=$data,dst=/data" minivectordb:local
-~~~
-
-## 验证
-
-以下用例覆盖 SQL 与协议、向量解析、Top-K 正确性、进程崩溃恢复和随机操作交叉检查。压测使用合成数据，并用 Python 暴力搜索抽查精确检索结果。
-
-~~~bash
-./build/mvdb_unit_tests
-python3 tests/test_protocol.py
-python3 tests/test_vector_parser.py build/minivectordb
-python3 tests/test_topk.py
-python3 tests/crash_test.py --iterations 12 --seed 1
-python3 tests/fuzz.py --steps 400 --seed 1
-python3 tests/bench.py --rows 2000 --queries 100 --seed 1
-~~~
-
-官方公开样例可从固定版本取得，并用同一二进制运行。
-
-~~~bash
-fixtures="$(mktemp -d)"
-git -C "$fixtures" init -q
-git -C "$fixtures" fetch --depth=1 https://github.com/oceanbase/seekdb.git f4d4e26653af823a7601668802f80e374ad6643c
-git -C "$fixtures" checkout --quiet --detach FETCH_HEAD
-python3 tests/run_cases.py --cases "$fixtures/mysqltest"
-~~~
-
-## 实现
-
-- `src/main.cpp` 处理请求和响应，`src/sql.cpp` 解析 SQL。
-- `src/db.cpp` 实现事务、过滤、排序和向量检索。精确检索按欧氏距离排序，支持等值过滤、按主键排序，并按 CPU 能力选择向量距离的 SIMD 实现。
-- `src/storage.cpp` 管理追加日志、校验和与内存映射。提交记录界定恢复边界，成功响应前完成同步。
-
-## 署名与版权
-
-**雏草姬万岁** · 2026 OceanBase 数据库大赛
-
-公开归档维护者 **Liangyu Kong** · **东北大学计算机科学与工程学院**
-
-参赛记录和发布范围见 [COMPETITION.md](COMPETITION.md)。权利归属及第三方参考见 [COPYRIGHT.md](COPYRIGHT.md)。
+各题页面注明构建要求、具体命令与验证范围。平台记分、账号配置和原始开发记录由队伍单独存档。贡献归属和上游许可见 [版权声明](COPYRIGHT.md)。

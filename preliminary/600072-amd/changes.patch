@@ -1,0 +1,1740 @@
+diff --git a/tools/hipvs_bridge/.gitattributes b/tools/hipvs_bridge/.gitattributes
+new file mode 100644
+index 000000000..1bbd6959a
+--- /dev/null
++++ b/tools/hipvs_bridge/.gitattributes
+@@ -0,0 +1,2 @@
++*.sh text eol=lf
++*.py text eol=lf
+diff --git a/tools/hipvs_bridge/build.sh b/tools/hipvs_bridge/build.sh
+index d0a3b62b8..fa9deb6a5 100755
+--- a/tools/hipvs_bridge/build.sh
++++ b/tools/hipvs_bridge/build.sh
+@@ -24,6 +24,7 @@ mkdir -p "$(dirname "$OUTPUT")"
+   -shared \
+   -fPIC \
+   -O2 \
++  -pthread \
+   -D__HIP_PLATFORM_AMD__ \
+   -I"$HIPVS_ROOT/include" \
+   -I"$ROCM_ROOT/include" \
+diff --git a/tools/hipvs_bridge/contest/.gitignore b/tools/hipvs_bridge/contest/.gitignore
+new file mode 100644
+index 000000000..7a60b85e1
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/.gitignore
+@@ -0,0 +1,2 @@
++__pycache__/
++*.pyc
+diff --git a/tools/hipvs_bridge/contest/build_official.sh b/tools/hipvs_bridge/contest/build_official.sh
+new file mode 100644
+index 000000000..e188a0c91
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/build_official.sh
+@@ -0,0 +1,24 @@
++#!/usr/bin/env bash
++# Same commands/options as official V5; run from the repository root.
++set -Eeuo pipefail
++[[ $# == 1 ]] || { echo 'usage: build_official.sh <absolute-output-directory>' >&2; exit 2; }
++[[ $1 == /* ]] || { echo 'output directory must be absolute' >&2; exit 2; }
++OUT=$1
++[[ ! -e build_release && ! -e "$OUT/libseekdb_cuvs_bridge.so" ]] || {
++  echo 'fresh source/build_release and a new bridge output are required' >&2; exit 2;
++}
++mkdir -p "$OUT"
++exec > >(tee "$OUT/build.log") 2>&1
++trap 'printf "%s\n" "$?" > "$OUT/build-exit-code.txt"' EXIT
++git merge-base --is-ancestor 634888d9b037153fa143d2c913ba4b25503e1d62 HEAD
++git rev-parse HEAD > "$OUT/source-commit.txt"
++[[ -z $(git status --porcelain) ]] || { echo 'source must be clean and committed'; exit 2; }
++HIPVS_ROOT=/opt/hipvs ROCM_ROOT=/opt/rocm tools/hipvs_bridge/build.sh "$OUT/libseekdb_cuvs_bridge.so"
++cmake -S . -B build_release -G "Unix Makefiles" \
++  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
++  -DOB_ENABLE_UNITY=ON -DOB_USE_LLD=ON -DOB_BUILD_CUVS=ON \
++  -DOB_BUILD_CUVS_TRACE=OFF -DCUVS_BRIDGE_LIB="$OUT/libseekdb_cuvs_bridge.so"
++cmake --build build_release --target seekdb
++sha256sum build_release/src/observer/seekdb "$OUT/libseekdb_cuvs_bridge.so" > "$OUT/binaries.sha256"
++ldd build_release/src/observer/seekdb > "$OUT/seekdb-ldd.txt"
++ldd "$OUT/libseekdb_cuvs_bridge.so" > "$OUT/bridge-ldd.txt"
+diff --git a/tools/hipvs_bridge/contest/compare_reports.py b/tools/hipvs_bridge/contest/compare_reports.py
+new file mode 100644
+index 000000000..bd863fa1a
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/compare_reports.py
+@@ -0,0 +1,58 @@
++"""Summarize local V5 pairs; never award an official score or infer GPU proof."""
++import argparse
++import json
++import math
++from pathlib import Path
++
++BASE='634888d9b037153fa143d2c913ba4b25503e1d62'
++
++
++def compare(reports):
++    keyed={(r['dataset'],r['variant']):r for r in reports}
++    if len(reports)!=4 or len(keyed)!=4:
++        raise ValueError('exactly four distinct SIFT/hidden baseline/candidate reports required')
++    result={'official_score':'UNKNOWN','gpu_path':'UNKNOWN','vram_gate':'UNKNOWN',
++            'host_resource_gate':'UNKNOWN','cold_cache_and_same_hardware':'EXTERNAL_EVIDENCE_REQUIRED',
++            'datasets':{}, 'note':'Numbers below are conditional local SQL metrics, not an official result.'}
++    for dataset,weight,order in [('sift',.4,(1,2)),('hidden',.6,(4,3))]:
++        b,c=(keyed[(dataset,v)] for v in ['baseline','candidate'])
++        if (b['ordinal'],c['ordinal'])!=order: raise ValueError('paired execution order mismatch')
++        if b['source_commit']!=BASE: raise ValueError('baseline is not frozen V5')
++        if b['input_hashes']!=c['input_hashes']: raise ValueError('pair input identities differ')
++        if b.get('dataset_role')!=c.get('dataset_role'):raise ValueError('pair dataset roles differ')
++        if b.get('dim',128 if dataset=='sift' else 256)!=(128 if dataset=='sift' else 256) or c.get('dim',128 if dataset=='sift' else 256)!=(128 if dataset=='sift' else 256):
++            raise ValueError('wrong dataset dimensions')
++        for r in [b,c]:
++            if r['state']!='SQL_MEASURED_GPU_AND_RESOURCE_GATES_PENDING' or r['nq']!=4096 or r['rows']!=250000:
++                raise ValueError('incomplete SQL measurement')
++            for number in [r['build_to_first_query_seconds']]+[r['query'][str(k)]['qps'] for k in [10,100]]:
++                if type(number) not in [int,float] or not math.isfinite(number) or number<=0:
++                    raise ValueError('nonpositive/nonfinite metrics')
++            for k in [10,100]:
++                number=r['query'][str(k)]['recall']
++                if type(number) not in [int,float] or not math.isfinite(number) or not 0<=number<=1:
++                    raise ValueError('invalid recall')
++        quality={}
++        for k,floor in [(10,.95 if dataset=='sift' else .90),(100,.95 if dataset=='sift' else .85)]:
++            br,cr=b['query'][str(k)]['recall'],c['query'][str(k)]['recall']
++            if br>1 or cr>1: raise ValueError('recall exceeds 1')
++            quality[str(k)]={'absolute':cr>=floor,'baseline_delta':cr>=br-.005}
++        qr=math.sqrt(math.prod(c['query'][str(k)]['qps']/b['query'][str(k)]['qps'] for k in [10,100]))
++        result['datasets'][dataset]={'weight':weight,'quality':quality,'query_gate':qr>=.9,
++            'dataset_role':b.get('dataset_role','LEGACY_UNATTESTED'),
++            'query_ratio':qr,'build_ratio':b['build_to_first_query_seconds']/c['build_to_first_query_seconds']}
++    build=math.prod(d['build_ratio']**d['weight'] for d in result['datasets'].values())
++    query=math.prod(d['query_ratio']**d['weight'] for d in result['datasets'].values())
++    result['local_weighted_build_ratio']=build; result['local_weighted_query_ratio']=query
++    result['conditional_performance_points_if_all_external_gates_pass']={
++        'build':14*max(0,min(1,math.log(build)/math.log(3))),
++        'query':2*max(0,min(1,math.log(query)/math.log(1.5)))}
++    return result
++
++
++if __name__=='__main__':
++    ap=argparse.ArgumentParser(description=__doc__)
++    ap.add_argument('report',nargs=4,type=Path); ap.add_argument('--out',type=Path,required=True)
++    a=ap.parse_args()
++    r=compare([json.loads(p.read_text()) for p in a.report])
++    with a.out.open('x') as f: json.dump(r,f,indent=2);f.write('\n')
+diff --git a/tools/hipvs_bridge/contest/gpu_preflight.sh b/tools/hipvs_bridge/contest/gpu_preflight.sh
+new file mode 100644
+index 000000000..782585762
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/gpu_preflight.sh
+@@ -0,0 +1,33 @@
++#!/usr/bin/env bash
++# Read-only machine/source inspection; never launch, stop, rent or register a GPU.
++set -Eeuo pipefail
++[[ $# == 1 && ! -e $1 ]] || { echo 'usage: gpu_preflight.sh <new-evidence-directory>' >&2; exit 2; }
++mkdir -p "$1"
++OUT=$(cd "$1" && pwd)
++git merge-base --is-ancestor 634888d9b037153fa143d2c913ba4b25503e1d62 HEAD
++git rev-parse HEAD > "$OUT/source-commit.txt"
++git status --porcelain=v1 > "$OUT/source-status.txt"
++git diff --binary HEAD > "$OUT/uncommitted.patch"
++sha256sum "$OUT/uncommitted.patch" > "$OUT/patch.sha256"
++uname -a > "$OUT/uname.txt"
++lscpu > "$OUT/lscpu.txt"
++free -b > "$OUT/memory.txt"
++for tool in /opt/rocm/bin/hipcc /usr/bin/g++ /usr/bin/cmake; do
++  if [[ -x $tool ]]; then "$tool" --version >> "$OUT/toolchain.txt" 2>&1; else echo "MISSING $tool" >> "$OUT/toolchain.txt"; fi
++done
++if command -v amd-smi >/dev/null; then amd-smi static > "$OUT/gpu.txt" 2>&1
++elif [[ -x /opt/rocm/bin/rocm-smi ]]; then /opt/rocm/bin/rocm-smi --showproductname --showmeminfo vram > "$OUT/gpu.txt" 2>&1
++else echo 'GPU inventory UNKNOWN: AMD SMI missing' > "$OUT/gpu.txt"; fi
++if [[ -d /opt/hipvs/.git ]]; then git -C /opt/hipvs rev-parse HEAD > "$OUT/hipvs-source-commit.txt"; fi
++if [[ -f /opt/hipvs/lib/libcuvs_c.so ]]; then sha256sum /opt/hipvs/lib/libcuvs_c.so > "$OUT/hipvs-library.sha256"; fi
++[[ ! -f /opt/rocm/.info/version ]] || cat /opt/rocm/.info/version > "$OUT/rocm-version.txt"
++command -v rustc >/dev/null && rustc --version >> "$OUT/toolchain.txt" || true
++command -v rocprofv3 >/dev/null && rocprofv3 --help > "$OUT/rocprofv3-help.txt" || true
++printf '%s\n' 'Preflight collected. This does not prove GPU execution, ROCm compatibility, recall or performance.'
++[[ -x /opt/rocm/bin/hipcc && -f /opt/hipvs/include/cuvs/neighbors/cagra.h && -f /opt/hipvs/lib/libcuvs_c.so ]]
++[[ -f "$OUT/hipvs-source-commit.txt" && $(cat "$OUT/hipvs-source-commit.txt") == f96a663d0a4441d6f5344bd3ef552b71ae7b370b ]]
++grep -Eq '7\.2\.4([.-]|$)' "$OUT/rocm-version.txt"
++grep -Eq 'W7900D' "$OUT/gpu.txt"
++[[ $(g++ -dumpfullversion) == 13.3.* ]]
++cmake --version | head -1 | grep -Eq '3\.31\.'
++rustc --version | grep -Eq '^rustc 1\.97\.'
+diff --git a/tools/hipvs_bridge/contest/prepare_data.py b/tools/hipvs_bridge/contest/prepare_data.py
+new file mode 100644
+index 000000000..cf2ea3e58
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/prepare_data.py
+@@ -0,0 +1,60 @@
++"""Convert supplied FP32 arrays and compute a chunked exact FP64-L2 oracle.
++
++Tool-side NumPy only; no seekdb build dependency. A development256-d set remains
++diagnostic and is never promoted to the private Hidden250K dataset.
++"""
++import argparse
++import json
++import os
++from pathlib import Path
++from run_sql_benchmark import sha
++
++def nearest(base, queries, ids, k=100):
++    import numpy as np
++    norms=np.einsum('ij,ij->i',base,base)
++    scores=norms[None,:]+np.einsum('ij,ij->i',queries,queries)[:,None]-2*(queries@base.T)
++    output=[]
++    for row in scores:
++        threshold=np.partition(row,k-1)[k-1]
++        choices=np.flatnonzero(row<=threshold)
++        order=np.lexsort((ids[choices],row[choices]))[:k]
++        output.append([int(x) for x in ids[choices[order]]])
++    return output
++
++def main():
++    p=argparse.ArgumentParser(description=__doc__)
++    p.add_argument('--base-npy',type=Path,required=True);p.add_argument('--queries-npy',type=Path,required=True)
++    p.add_argument('--ids-json',type=Path,required=True);p.add_argument('--provenance',required=True)
++    p.add_argument('--out',type=Path,required=True)
++    a=p.parse_args()
++    for name in ['OPENBLAS_NUM_THREADS','MKL_NUM_THREADS','OMP_NUM_THREADS']:os.environ[name]='1'
++    import numpy as np
++    base=np.load(a.base_npy,mmap_mode='r',allow_pickle=False)
++    queries=np.load(a.queries_npy,mmap_mode='r',allow_pickle=False)
++    ids_list=json.loads(a.ids_json.read_text())
++    if (base.dtype.kind!='f' or base.dtype.itemsize!=4 or queries.dtype.kind!='f' or queries.dtype.itemsize!=4
++        or base.shape[0]!=250000 or base.ndim!=2 or base.shape[1] not in [128,256]
++        or queries.shape!=(4096,base.shape[1]) or len(ids_list)!=250000
++        or any(type(x) is not int or not -(1<<63)<=x<(1<<63) for x in ids_list) or len(set(ids_list))!=250000):
++        raise ValueError('require250K supplied FP32 rows,4096 same-dimension queries, distinct int64 IDs')
++    if not np.isfinite(base).all() or not np.isfinite(queries).all():raise ValueError('nonfinite vectors')
++    a.out.mkdir(parents=True,exist_ok=False)
++    ids=np.array(ids_list,dtype=np.int64)
++    (a.out/'ids.json').write_text(json.dumps(ids_list))
++    np.asarray(queries,dtype='<f4').tofile(a.out/'queries.f32')
++    with (a.out/'base.tsv').open('x') as f:
++        for identity,row in zip(ids_list,base):
++            f.write(str(identity)+'\t['+','.join(format(float(value),'.9g') for value in row)+']\n')
++    double_base=np.asarray(base,dtype=np.float64)
++    truth=[]
++    for start in range(0,4096,32):
++        truth.extend(nearest(double_base,np.asarray(queries[start:start+32],dtype=np.float64),ids))
++    (a.out/'truth.json').write_text(json.dumps(truth))
++    receipt=dict(provenance=a.provenance,rows=250000,nq=4096,dim=base.shape[1],
++        oracle='FP64 squared L2 on the exact supplied FP32 coordinates; ties by int64 ID',
++        formal_hidden_validation='NOT_ESTABLISHED',
++        input_sha256={str(path):sha(path) for path in [a.base_npy,a.queries_npy,a.ids_json]},
++        output_sha256={path.name:sha(path) for path in a.out.iterdir() if path.is_file()})
++    (a.out/'data-receipt.json').write_text(json.dumps(receipt,indent=2))
++
++if __name__=='__main__':main()
+diff --git a/tools/hipvs_bridge/contest/prepare_plan.py b/tools/hipvs_bridge/contest/prepare_plan.py
+new file mode 100644
+index 000000000..de66d12b6
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/prepare_plan.py
+@@ -0,0 +1,31 @@
++"""Bind actual GPU-side roots/data to the fixed cold-case order before timing."""
++import argparse
++import json
++from pathlib import Path
++from run_pairs import ORDER,validate_plan
++from run_sql_benchmark import sha
++
++def main():
++    p=argparse.ArgumentParser(description=__doc__)
++    for name in ['baseline-root','candidate-root','artifacts','data-root','card-device','out']:
++        p.add_argument('--'+name,type=Path,required=True)
++    p.add_argument('--first-port',type=int,default=2981)
++    a=p.parse_args();cases=[];inputs={}
++    for dataset,variant,ordinal in ORDER:
++        root=getattr(a,variant+'_root').resolve(strict=True)
++        data=(a.data_root/('sift' if dataset=='sift' else 'diagnostic-256')).resolve(strict=True)
++        case=dict(root=str(root),binary=str(root/'build_release/src/observer/seekdb'),
++            bridge=str((a.artifacts/variant/'libseekdb_cuvs_bridge.so').resolve(strict=True)),
++            dataset=dataset,dataset_role='public-sift' if dataset=='sift' else 'diagnostic-256',
++            variant=variant,ordinal=ordinal,port=a.first_port+ordinal-1,card_device=str(a.card_device.resolve(strict=True)))
++        for key,name in [('base_tsv','base.tsv'),('queries_f32','queries.f32'),('ids_json','ids.json'),('truth_json','truth.json')]:
++            path=(data/name).resolve(strict=True);case[key]=str(path)
++            inputs[str(path)]=sha(path)
++        if not Path(case['binary']).is_file():raise ValueError('source-built binary missing')
++        cases.append(case)
++    plan=dict(cases=cases,input_sha256=inputs,official_score='UNKNOWN',
++              hidden_gate='NOT_TESTED_DIAGNOSTIC_SUBSTITUTE_ONLY')
++    validate_plan(plan)
++    with a.out.open('x') as f:json.dump(plan,f,indent=2)
++
++if __name__=='__main__':main()
+diff --git a/tools/hipvs_bridge/contest/run_cold_case.py b/tools/hipvs_bridge/contest/run_cold_case.py
+new file mode 100644
+index 000000000..f9b12f548
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/run_cold_case.py
+@@ -0,0 +1,167 @@
++"""One real, fresh-process V5 SQL run with PID/library/resource evidence.
++
++Requires a prepared GPU environment; no container rental or account operations.
++Every output directory must be new. Persistent data are retained, never reused.
++"""
++import argparse
++import datetime
++import json
++import os
++from pathlib import Path
++import signal
++import socket
++import subprocess
++import sys
++import time
++
++from run_sql_benchmark import sha
++
++HERE=Path(__file__).resolve().parent
++BASE='634888d9b037153fa143d2c913ba4b25503e1d62'
++
++def find_server(binary, directory):
++    for entry in Path('/proc').iterdir():
++        if not entry.name.isdigit(): continue
++        try:
++            if (entry/'exe').resolve()!=binary: continue
++            args=(entry/'cmdline').read_bytes().split(b'\0')
++            if str(directory).encode() in args:return int(entry.name)
++        except OSError:pass
++    return None
++
++def stop_owned(pid,binary,directory):
++    if not pid:return
++    proc=Path('/proc/%d/stat'%pid)
++    try:
++        if proc.read_text().split()[2]=='Z':return
++    except FileNotFoundError:return
++    if find_server(binary,directory)!=pid:raise RuntimeError('server PID identity changed; refuse signal')
++    try:os.kill(pid,signal.SIGTERM)
++    except ProcessLookupError:return
++    for _ in range(300):
++        try:
++            if proc.read_text().split()[2]=='Z':return
++        except FileNotFoundError:return
++        time.sleep(.1)
++    # Revalidate before escalation; a recycled PID must never receive a signal.
++    if find_server(binary,directory)!=pid:raise RuntimeError('server PID identity changed; refuse escalation')
++    try:os.kill(pid,signal.SIGKILL)
++    except ProcessLookupError:return
++
++def main():
++    p=argparse.ArgumentParser(description=__doc__)
++    p.add_argument('--root',type=Path,required=True);p.add_argument('--binary',type=Path,required=True)
++    p.add_argument('--bridge',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
++    p.add_argument('--dataset',choices=['sift','hidden'],required=True)
++    p.add_argument('--dataset-role',choices=['public-sift','diagnostic-256','official-hidden'],required=True)
++    p.add_argument('--variant',choices=['baseline','candidate'],required=True)
++    p.add_argument('--ordinal',type=int,required=True);p.add_argument('--port',type=int,required=True)
++    for name in ['base-tsv','queries-f32','ids-json','truth-json']:p.add_argument('--'+name,type=Path,required=True)
++    p.add_argument('--card-device',type=Path,required=True)
++    p.add_argument('--profiler',action='store_true',help='diagnostic profiled run; do not mix with unprofiled timing pairs')
++    a=p.parse_args()
++    def interrupted(_signal,_frame):raise SystemExit('controlled case timeout/termination')
++    signal.signal(signal.SIGTERM,interrupted)
++    import pymysql
++    root=a.root.resolve(strict=True);binary=a.binary.resolve(strict=True);bridge=a.bridge.resolve(strict=True)
++    commit=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
++    subprocess.run(['git','-C',str(root),'merge-base','--is-ancestor',BASE,'HEAD'],check=True)
++    dirty=subprocess.check_output(['git','-C',str(root),'status','--porcelain'])
++    if dirty:raise ValueError('require exact clean committed source before real paired runs')
++    if a.variant=='baseline' and commit!=BASE:raise ValueError('wrong frozen baseline')
++    with socket.socket() as probe:probe.bind(('127.0.0.1',a.port))
++    a.out.mkdir(parents=True,exist_ok=False)
++    out=a.out.resolve();directory=out/'instance';directory.mkdir()
++    environment=os.environ.copy()
++    environment.update(LD_LIBRARY_PATH=str(bridge.parent)+':/opt/hipvs/lib:/opt/rocm/lib',TELEMETRY_ENABLED='false')
++    for key in ['OB_VSAG_USE_CUVS','OB_VSAG_TRACE','OB_VSAG_TRACE_FILE']:environment.pop(key,None)
++    command=[str(binary),'--nodaemon','--port',str(a.port),'--data-dir',str(directory/'store'),
++             '--base-dir',str(directory),'--parameter','__min_full_resource_pool_memory=2147483648',
++             '--parameter','memory_budget=80G','--parameter','datafile_size=20G',
++             '--parameter','cpu_count=24','--parameter','local_ip=127.0.0.1']
++    if a.profiler:
++        command=['/opt/rocm/bin/rocprofv3','--kernel-trace','--hip-trace','--memory-copy-trace',
++                 '--output-format','csv','--output-directory',str(out/'profiler'),'--',*command]
++    state=dict(state='STARTING',source_commit=commit,binary_sha256=sha(binary),bridge_sha256=sha(bridge),
++               command=command,started_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
++               fresh_directory=str(directory),profiler=a.profiler,gpu_path='UNKNOWN',official_score='UNKNOWN')
++    def save(): (out/'lifecycle.json').write_text(json.dumps(state,indent=2)+'\n')
++    pid=None;sampler=None;connection=None
++    with (out/'server.log').open('x') as log:
++        process=subprocess.Popen(command,env=environment,cwd=directory,stdin=subprocess.DEVNULL,
++                                 stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
++    state['launcher_pid']=process.pid;save()
++    try:
++        deadline=time.monotonic()+180
++        while time.monotonic()<deadline:
++            if process.poll() is not None:raise RuntimeError('server/profiler exited during startup')
++            pid=find_server(binary,directory)
++            if pid:
++                try:
++                    connection=pymysql.connect(host='127.0.0.1',port=a.port,user=os.environ.get('AMD_DB_USER','root'),
++                        password=os.environ.get('AMD_DB_PASSWORD',''),autocommit=True,local_infile=True,read_timeout=300)
++                    break
++                except pymysql.MySQLError:pass
++            time.sleep(.2)
++        if connection is None:raise TimeoutError('source server startup')
++        state['server_pid']=pid
++        maps=Path('/proc/%d/maps'%pid).read_text();(out/'loaded-maps.txt').write_text(maps)
++        # bridge may dlopen only during DDL: verify again after actual queries.
++        sampler=subprocess.Popen([sys.executable,str(HERE/'sample_resources.py'),'--pid',str(pid),
++            '--binary',str(binary),'--card-device',str(a.card_device),'--out',str(out/'resources.jsonl')])
++        database='amd_v5_case_%d'%a.ordinal
++        with connection.cursor() as cursor:
++            cursor.execute('CREATE DATABASE '+database);cursor.execute('USE '+database)
++            cursor.execute('CREATE TABLE items(id BIGINT PRIMARY KEY,v VECTOR(%d))'%(128 if a.dataset=='sift' else 256))
++            cursor.execute('SET ob_query_timeout=300000000')
++            cursor.execute("LOAD DATA LOCAL INFILE %s INTO TABLE items FIELDS TERMINATED BY '\\t' LINES TERMINATED BY '\\n' (id,v)",(str(a.base_tsv.resolve(strict=True)),))
++        connection.close();connection=None
++        state.update(state='IMPORTED',base_tsv_sha256=sha(a.base_tsv));save()
++        benchmark=[sys.executable,str(HERE/'run_sql_benchmark.py'),'--dataset',a.dataset,
++            '--dataset-role',a.dataset_role,'--variant',a.variant,'--ordinal',str(a.ordinal),
++            '--database',database,'--port',str(a.port),'--source-commit',commit,
++            '--seekdb-binary',str(binary),'--bridge',str(bridge),'--out',str(out/'measurement')]
++        for name in ['base_tsv','queries_f32','ids_json','truth_json']:
++            benchmark.extend(['--'+name.replace('_','-'),str(getattr(a,name).resolve(strict=True))])
++        with (out/'benchmark.log').open('x') as log:
++            measured=subprocess.run(benchmark,env=environment,stdout=log,stderr=subprocess.STDOUT)
++        state['benchmark_returncode']=measured.returncode
++        if measured.returncode:raise RuntimeError('SQL measurement failed')
++        maps=Path('/proc/%d/maps'%pid).read_text();(out/'loaded-maps-after-ddl.txt').write_text(maps)
++        loaded=[line.split()[-1] for line in maps.splitlines() if 'libseekdb_cuvs_bridge' in line]
++        if not loaded or any(Path(path).resolve()!=bridge for path in loaded):raise ValueError('runtime loaded another/missing bridge')
++        fixed=Path('/opt/hipvs/lib/libcuvs_c.so').resolve(strict=True)
++        libraries=[line.split()[-1] for line in maps.splitlines() if 'libcuvs_c.so' in line]
++        if not libraries or any(Path(path).resolve()!=fixed for path in libraries):raise ValueError('wrong/missing fixed hipVS library mapping')
++        state['fixed_library_sha256']=sha(fixed)
++        for logfile in [out/'server.log',directory/'log/seekdb.log']:
++            if logfile.exists() and 'lazily built VSAG fallback' in logfile.read_text(errors='replace'):
++                raise RuntimeError('cpu_fallback_observed in GPU SQL case')
++        if sampler.poll() is not None:raise RuntimeError('resource sampler failed')
++        state.update(state='LOCAL_SQL_COMPLETE_EXTERNAL_GPU_GATES_PENDING',loaded_bridge_verified=True)
++    except BaseException as error:
++        state.update(state='FAILED',error=repr(error));raise
++    finally:
++        cleanup_errors=[]
++        try:
++            if connection:connection.close()
++            if pid:stop_owned(pid,binary,directory)
++            elif process.poll() is None:process.terminate()
++        except Exception as error:cleanup_errors.append(repr(error))
++        try:
++            if sampler:
++                try:sampler.wait(timeout=5)
++                except subprocess.TimeoutExpired:sampler.terminate();sampler.wait(timeout=5)
++            # If identity verification refused a signal, preserve the process for
++            # manual diagnosis rather than killing a potentially unrelated PID.
++            if not cleanup_errors:
++                try:process.wait(timeout=30)
++                except subprocess.TimeoutExpired:process.kill();process.wait()
++        except Exception as error:cleanup_errors.append(repr(error))
++        state.update(finished_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
++                     launcher_exit=process.poll(),cleanup_errors=cleanup_errors)
++        if cleanup_errors:state['state']='FAILED_CLEANUP_REQUIRED'
++        save()
++        if cleanup_errors and sys.exc_info()[0] is None:raise RuntimeError('cleanup failed; inspect lifecycle.json')
++
++if __name__=='__main__':main()
+diff --git a/tools/hipvs_bridge/contest/run_pairs.py b/tools/hipvs_bridge/contest/run_pairs.py
+new file mode 100644
+index 000000000..17bd75797
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/run_pairs.py
+@@ -0,0 +1,70 @@
++"""Execute four cold cases in fixed V5 order, retaining all failures."""
++import argparse
++import datetime
++import json
++from pathlib import Path
++import subprocess
++import sys
++import time
++from run_sql_benchmark import sha
++
++ORDER=[('sift','baseline',1),('sift','candidate',2),('hidden','candidate',3),('hidden','baseline',4)]
++
++def validate_plan(plan):
++    if [(x['dataset'],x['variant'],x['ordinal']) for x in plan['cases']]!=ORDER:
++        raise ValueError('exact SIFT B1/C2, 256-d C3/B4 order required')
++    for dataset in ['sift','hidden']:
++        pair=[case for case in plan['cases'] if case['dataset']==dataset]
++        for field in ['base_tsv','queries_f32','ids_json','truth_json','dataset_role','card_device']:
++            if pair[0][field]!=pair[1][field]:raise ValueError('paired input/environment differs: '+field)
++    for case in plan['cases']:
++        if case.get('profiler',False):raise ValueError('run profiler diagnostics separately from timing pairs')
++
++def verify_inputs(case,hashes):
++    for key in ['base_tsv','queries_f32','ids_json','truth_json']:
++        path=case[key]
++        if path not in hashes or sha(Path(path))!=hashes[path]:
++            raise ValueError('input changed since plan creation: '+path)
++
++def main():
++    p=argparse.ArgumentParser(description=__doc__)
++    p.add_argument('--plan',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
++    a=p.parse_args();plan=json.loads(a.plan.read_text());validate_plan(plan)
++    a.out.mkdir(parents=True,exist_ok=False)
++    state=dict(state='RUNNING',official_score='UNKNOWN',gpu_path='UNKNOWN',cases=[],
++               started_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
++    started=time.monotonic()
++    try:
++        for case in plan['cases']:
++            verify_inputs(case,plan.get('input_sha256',{}))
++            directory=a.out/('%d-%s-%s'%(case['ordinal'],case['dataset'],case['variant']))
++            command=[sys.executable,str(Path(__file__).with_name('run_cold_case.py')),'--out',str(directory)]
++            for key,value in case.items():
++                if key=='profiler':continue
++                command+=['--'+key.replace('_','-'),str(value)]
++            row=dict(command=command,state='RUNNING');state['cases'].append(row)
++            (a.out/'suite.json').write_text(json.dumps(state,indent=2))
++            with (a.out/('%d-launch.log'%case['ordinal'])).open('x') as log:
++                process=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT)
++                try:code=process.wait(timeout=max(1,900-(time.monotonic()-started)))
++                except subprocess.TimeoutExpired:
++                    process.terminate()
++                    try:process.wait(timeout=60)
++                    except subprocess.TimeoutExpired:
++                        receipt=directory/'lifecycle.json'
++                        if receipt.exists():
++                            from run_cold_case import stop_owned
++                            server=json.loads(receipt.read_text())
++                            stop_owned(server.get('server_pid'),Path(case['binary']).resolve(),Path(server['fresh_directory']))
++                        process.kill();process.wait()
++                    raise TimeoutError('900s local suite wall budget expired; source server cleanup requested')
++            row.update(returncode=code,state='PASSED' if code==0 else 'FAILED')
++            if code:raise RuntimeError('case failed; preserve directory and do not reuse its graph')
++        state['state']='LOCAL_PAIRS_COMPLETE_EXTERNAL_HARD_GATES_PENDING'
++    except BaseException as error:
++        state.update(state='FAILED',error=repr(error));raise
++    finally:
++        state.update(wall_seconds=time.monotonic()-started,finished_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
++        (a.out/'suite.json').write_text(json.dumps(state,indent=2))
++
++if __name__=='__main__':main()
+diff --git a/tools/hipvs_bridge/contest/run_sql_benchmark.py b/tools/hipvs_bridge/contest/run_sql_benchmark.py
+new file mode 100644
+index 000000000..f1ca8fa22
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/run_sql_benchmark.py
+@@ -0,0 +1,136 @@
++"""Local V5 SQL measurement on a dedicated, already imported database.
++
++Does not claim official execution or GPU proof. Requires externally started
++isolated baseline/candidate instances, fresh tables and external GPU profiler.
++Python tool dependency: PyMySQL (not a seekdb build dependency).
++"""
++import argparse
++import hashlib
++import json
++import math
++import os
++from pathlib import Path
++import re
++import struct
++import time
++
++DDL = ('CREATE VECTOR INDEX idx_items ON items(v) WITH '
++       '(distance=l2,type=hnsw,lib=cuvs,m=16,ef_construction=200,ef_search=64)')
++
++
++def sha(path):
++    h = hashlib.sha256()
++    with open(path, 'rb') as f:
++        for b in iter(lambda: f.read(1 << 20), b''):
++            h.update(b)
++    return h.hexdigest()
++
++
++def validate_ids(rows, k, legal):
++    if any(not row or type(row[0]) is not int for row in rows):
++        raise ValueError('result_integrity: SQL BIGINT IDs must be actual integers')
++    ids = [row[0] for row in rows]
++    if len(ids) != k or len(set(ids)) != k or not set(ids) <= legal:
++        raise ValueError('result_integrity: expected k distinct legal IDs')
++    return ids
++
++
++def recall(answer, truth, k):
++    return len(set(answer) & set(truth[:k])) / k
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__)
++    ap.add_argument('--dataset', choices=['sift', 'hidden'], required=True)
++    ap.add_argument('--variant', choices=['baseline', 'candidate'], required=True)
++    ap.add_argument('--ordinal', type=int, choices=range(1, 5), required=True)
++    ap.add_argument('--database', required=True)
++    ap.add_argument('--port', type=int, required=True)
++    ap.add_argument('--queries-f32', type=Path, required=True)
++    ap.add_argument('--base-tsv', type=Path, required=True)
++    ap.add_argument('--dataset-role', choices=['public-sift','diagnostic-256','official-hidden'], required=True)
++    ap.add_argument('--truth-json', type=Path, required=True)
++    ap.add_argument('--ids-json', type=Path, required=True)
++    ap.add_argument('--source-commit', required=True)
++    ap.add_argument('--seekdb-binary', type=Path, required=True)
++    ap.add_argument('--bridge', type=Path, required=True)
++    ap.add_argument('--out', type=Path, required=True)
++    a = ap.parse_args()
++    if not re.fullmatch(r'amd_v5_[a-z0-9_]+', a.database):
++        ap.error('dedicated database must have prefix amd_v5_ and safe characters')
++    if not re.fullmatch(r'[a-f0-9]{40}', a.source_commit):
++        ap.error('source-commit must be a full actual commit')
++    if (a.dataset == 'sift') != (a.dataset_role == 'public-sift'):
++        ap.error('dataset role and dimension class do not match')
++    dim = 128 if a.dataset == 'sift' else 256
++    data = a.queries_f32.read_bytes()
++    if len(data) != 4096 * dim * 4:
++        ap.error('exactly 4096 little-endian FP32 queries required')
++    legal_list = json.loads(a.ids_json.read_text())
++    legal = set(legal_list)
++    truth = json.loads(a.truth_json.read_text())
++    if len(legal_list) != 250000 or len(legal) != 250000 or not all(type(x) is int for x in legal):
++        ap.error('250000 distinct integer source IDs required')
++    if len(truth) != 4096 or any(len(x) < 100 or any(type(v) is not int for v in x[:100]) or len(set(x[:100])) != 100 or not set(x[:100]) <= legal for x in truth):
++        ap.error('truth must contain 4096 rows with at least 100 distinct legal exact-neighbor IDs')
++    vectors = list(struct.iter_unpack('<'+'f'*dim, data))
++    if any(not math.isfinite(x) for row in vectors for x in row):
++        ap.error('queries must contain finite FP32 values')
++    queries = ["'["+','.join(format(x, '.9g') for x in row)+"]'" for row in vectors]
++    a.out.mkdir(parents=True, exist_ok=False)
++    report = dict(dataset=a.dataset, variant=a.variant, ordinal=a.ordinal,
++                  rows=250000, dim=dim, nq=4096, source_commit=a.source_commit,
++                  dataset_role=a.dataset_role,
++                  input_hashes={x: sha(getattr(a, x)) for x in ['base_tsv','queries_f32', 'truth_json', 'ids_json']},
++                  binary_sha256=sha(a.seekdb_binary), bridge_sha256=sha(a.bridge),
++                  ddl=DDL, state='RUNNING', gpu_execution='UNKNOWN',
++                  vram_gate='UNKNOWN', resource_gate='UNKNOWN', official_score='UNKNOWN')
++    transcript = (a.out/'queries.jsonl').open('x', encoding='utf-8', buffering=1)
++    conn = None
++    try:
++        import pymysql
++        conn = pymysql.connect(host='127.0.0.1',port=a.port,user=os.environ.get('AMD_DB_USER','root'),
++                               password=os.environ.get('AMD_DB_PASSWORD',''),database=a.database,
++                               autocommit=True,read_timeout=300,write_timeout=300)
++        cur = conn.cursor()
++        cur.execute('SELECT VERSION()'); report['version'] = cur.fetchone()[0]
++        cur.execute('SELECT COUNT(*) FROM items'); assert cur.fetchone()[0] == 250000
++        cur.execute('SELECT id FROM items'); assert {int(x[0]) for x in cur.fetchall()} == legal
++        cur.execute('SHOW CREATE TABLE items'); report['prebuild_schema'] = str(cur.fetchone())
++        cur.execute('SHOW INDEX FROM items'); before = cur.fetchall()
++        if any(str(row[2]) != 'PRIMARY' for row in before):
++            raise ValueError('table must start without any secondary/vector index')
++        cur.execute('SET ob_query_timeout=300000000')
++        def ann(q, k):
++            cur.execute(f'SELECT id FROM items ORDER BY l2_distance(v,{q}) APPROXIMATE LIMIT {k}')
++            return validate_ids(cur.fetchall(), k, legal)
++        start=time.perf_counter()
++        cur.execute(DDL)
++        ddl_done=time.perf_counter()
++        first=ann(queries[0], 10)
++        end=time.perf_counter()
++        report.update(ddl_seconds=ddl_done-start, first_query_seconds=end-ddl_done,
++                      build_to_first_query_seconds=end-start, first_ids=first, query={})
++        for k in [10,100]:
++            latencies=[]; records=[]; began=time.perf_counter()
++            for i,q in enumerate(queries):
++                t=time.perf_counter(); answer=ann(q,k); latency=time.perf_counter()-t
++                latencies.append(latency); records.append((i,answer,latency))
++            elapsed=time.perf_counter()-began
++            hits=sum(recall(answer,truth[i],k) for i,answer,_ in records)
++            for i,answer,latency in records:
++                transcript.write(json.dumps(dict(k=k,query=i,ids=answer,seconds=latency))+'\n')
++            report['query'][str(k)] = dict(qps=4096/elapsed,seconds=elapsed,
++                summed_sql_seconds=sum(latencies), evidence_io_in_timing=False,
++                p95_seconds=sorted(latencies)[math.ceil(.95*4096)-1],recall=hits/4096)
++        report['state']='SQL_MEASURED_GPU_AND_RESOURCE_GATES_PENDING'
++    except BaseException as exc:
++        report['state']='FAILED'; report['error']=str(exc); raise
++    finally:
++        if conn: conn.close()
++        transcript.close()
++        (a.out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/tools/hipvs_bridge/contest/sample_resources.py b/tools/hipvs_bridge/contest/sample_resources.py
+new file mode 100644
+index 000000000..c47e612f0
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/sample_resources.py
+@@ -0,0 +1,31 @@
++"""Sample a known server and AMD sysfs VRAM; does not prove GPU computation."""
++import argparse
++import json
++from pathlib import Path
++import time
++
++def snapshot(pid, card):
++    status = Path('/proc/%d/status' % pid).read_text()
++    fields = dict(line.split(':',1) for line in status.splitlines() if ':' in line)
++    if 'VmRSS' not in fields:raise ProcessLookupError('process exited/zombie')
++    return dict(epoch_ns=time.time_ns(),pid=pid,
++                rss_bytes=int(fields['VmRSS'].split()[0])*1024,
++                hwm_bytes=int(fields['VmHWM'].split()[0])*1024,
++                cpus_allowed=fields['Cpus_allowed_list'].strip(),
++                vram_used_bytes=int((card/'mem_info_vram_used').read_text()),
++                vram_total_bytes=int((card/'mem_info_vram_total').read_text()))
++
++if __name__=='__main__':
++    p=argparse.ArgumentParser(description=__doc__)
++    p.add_argument('--pid',type=int,required=True);p.add_argument('--card-device',type=Path,required=True)
++    p.add_argument('--binary',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
++    p.add_argument('--interval',type=float,default=.1)
++    a=p.parse_args()
++    if (Path('/proc/%d/exe'%a.pid).resolve()!=a.binary.resolve() or
++        not a.card_device.resolve().is_relative_to(Path('/sys/devices'))):
++        raise SystemExit('refuse unverified process or non-sysfs device')
++    with a.out.open('x') as f:
++        while Path('/proc/%d'%a.pid).exists():
++            try: row=snapshot(a.pid,a.card_device)
++            except (FileNotFoundError,ProcessLookupError):break
++            f.write(json.dumps(row)+'\n');f.flush();time.sleep(a.interval)
+diff --git a/tools/hipvs_bridge/contest/summarize_resources.py b/tools/hipvs_bridge/contest/summarize_resources.py
+new file mode 100644
+index 000000000..8e5b9cfdc
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/summarize_resources.py
+@@ -0,0 +1,23 @@
++"""Conservative local resource comparison; GPU path remains an external gate."""
++import argparse
++import json
++from pathlib import Path
++
++def summarize(path):
++    rows=[json.loads(line) for line in path.read_text().splitlines() if line]
++    if len(rows)<2:raise ValueError('insufficient resource samples')
++    return dict(samples=len(rows),peak_vram_bytes=max(x['vram_used_bytes'] for x in rows),
++                peak_host_rss_bytes=max(x['hwm_bytes'] for x in rows),
++                sample_period_seconds=(rows[-1]['epoch_ns']-rows[0]['epoch_ns'])/1e9)
++
++if __name__=='__main__':
++    p=argparse.ArgumentParser(description=__doc__)
++    p.add_argument('--baseline',type=Path,required=True);p.add_argument('--candidate',type=Path,required=True)
++    p.add_argument('--out',type=Path,required=True);a=p.parse_args()
++    b,c=summarize(a.baseline),summarize(a.candidate)
++    result=dict(baseline=b,candidate=c,gpu_path='UNKNOWN',official_score='UNKNOWN',
++        note='100ms polling can miss peaks; confirm with external profiler/provider peak counters',
++        sampled_physical_vram_gate=c['peak_vram_bytes']<=45_000_000_000,
++        sampled_relative_vram_gate=c['peak_vram_bytes']<=1.25*b['peak_vram_bytes'],
++        sampled_host_memory_gate=c['peak_host_rss_bytes']<=96_000_000_000)
++    with a.out.open('x') as f:json.dump(result,f,indent=2)
+diff --git a/tools/hipvs_bridge/contest/test_contract.py b/tools/hipvs_bridge/contest/test_contract.py
+new file mode 100644
+index 000000000..f554f5173
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/test_contract.py
+@@ -0,0 +1,45 @@
++"""TEST_ONLY fixtures for SQL metric validation; not a GPU or dataset run."""
++import unittest
++from compare_reports import BASE,compare
++from run_sql_benchmark import validate_ids,recall,DDL
++
++
++class ContractTests(unittest.TestCase):
++    def reports(self):
++        records=[]
++        for ds,v,n in [('sift','baseline',1),('sift','candidate',2),('hidden','candidate',3),('hidden','baseline',4)]:
++            records.append(dict(dataset=ds,variant=v,ordinal=n,source_commit=BASE,
++                input_hashes={'fixture':'TEST_ONLY'},state='SQL_MEASURED_GPU_AND_RESOURCE_GATES_PENDING',
++                nq=4096,rows=250000,build_to_first_query_seconds=30 if v=='baseline' else 10,
++                query={str(k):dict(qps=100 if v=='baseline' else 150,recall=.99) for k in [10,100]}))
++        return records
++    def test_scoring_and_unknown_gpu(self):
++        r=compare(self.reports())
++        self.assertEqual(r['official_score'],'UNKNOWN'); self.assertEqual(r['gpu_path'],'UNKNOWN')
++        self.assertAlmostEqual(r['local_weighted_build_ratio'],3)
++        self.assertAlmostEqual(r['conditional_performance_points_if_all_external_gates_pass']['build'],14)
++    def test_order_identity_and_frozen_baseline(self):
++        for field,value in [('ordinal',99),('source_commit','0'*40),('input_hashes',{})]:
++            r=self.reports();r[0][field]=value
++            with self.assertRaises(ValueError):compare(r)
++    def test_quality_delta_and_regression(self):
++        r=self.reports();r[1]['query']['10']['recall']=.98
++        self.assertFalse(compare(r)['datasets']['sift']['quality']['10']['baseline_delta'])
++        r=self.reports();r[1]['query']['10']['qps']=50
++        self.assertFalse(compare(r)['datasets']['sift']['query_gate'])
++    def test_zero_recall_is_failed_quality_not_missing_measurement(self):
++        r=self.reports();r[1]['query']['10']['recall']=0
++        self.assertFalse(compare(r)['datasets']['sift']['quality']['10']['absolute'])
++    def test_bad_measurement(self):
++        for value in [0,float('nan'),float('inf'),True]:
++            r=self.reports();r[0]['build_to_first_query_seconds']=value
++            with self.assertRaises(ValueError):compare(r)
++    def test_id_integrity_and_recall(self):
++        self.assertEqual(validate_ids([(3,),(4,)],2,{3,4}),[3,4])
++        for rows in [[(3,),(3,)],[(3,)],[(3,),(5,)]]:
++            with self.assertRaises(ValueError):validate_ids(rows,2,{3,4})
++        self.assertEqual(recall([3,4],[3,5],2),.5)
++        self.assertIn('lib=cuvs',DDL);self.assertIn('ef_search=64',DDL)
++
++
++if __name__=='__main__':unittest.main()
+diff --git a/tools/hipvs_bridge/contest/test_execution.py b/tools/hipvs_bridge/contest/test_execution.py
+new file mode 100644
+index 000000000..75a182f72
+--- /dev/null
++++ b/tools/hipvs_bridge/contest/test_execution.py
+@@ -0,0 +1,70 @@
++"""TEST_ONLY execution-contract checks, never GPU evidence."""
++import copy
++import unittest
++from run_pairs import validate_plan,verify_inputs,ORDER
++from run_sql_benchmark import validate_ids
++import os
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++from run_cold_case import find_server,stop_owned
++
++class ExecutionTests(unittest.TestCase):
++    def plan(self):
++        return {'cases':[dict(dataset=d,variant=v,ordinal=n,base_tsv=d+'/base.tsv',queries_f32=d+'/q.f32',
++            ids_json=d+'/ids.json',truth_json=d+'/truth.json',dataset_role='public-sift' if d=='sift' else 'diagnostic-256',
++            card_device='/sys/class/drm/card0/device') for d,v,n in ORDER]}
++    def test_fixed_order(self):
++        validate_plan(self.plan())
++        p=self.plan();p['cases'][0],p['cases'][1]=p['cases'][1],p['cases'][0]
++        with self.assertRaises(ValueError):validate_plan(p)
++    def test_base_vector_identity(self):
++        p=self.plan();p['cases'][1]['base_tsv']='different.tsv'
++        with self.assertRaises(ValueError):validate_plan(p)
++    def test_hidden_diagnostic_role(self):
++        p=self.plan();p['cases'][3]['dataset_role']='official-hidden'
++        with self.assertRaises(ValueError):validate_plan(p)
++    def test_same_gpu_device(self):
++        p=self.plan();p['cases'][1]['card_device']='/sys/class/drm/card1/device'
++        with self.assertRaises(ValueError):validate_plan(p)
++    def test_no_profile_timing_mix(self):
++        p=self.plan();p['cases'][2]['profiler']=True
++        with self.assertRaises(ValueError):validate_plan(p)
++    def test_no_lossy_id_conversion(self):
++        for value in [3.5,True,'3']:
++            with self.assertRaises(ValueError):validate_ids([(value,)],1,{3})
++    def test_inputs_bound_before_each_case(self):
++        from run_sql_benchmark import sha
++        with tempfile.TemporaryDirectory(prefix='amd-TEST_ONLY-input-') as name:
++            path=Path(name)/'input';path.write_bytes(b'original')
++            case={key:str(path) for key in ['base_tsv','queries_f32','ids_json','truth_json']}
++            hashes={str(path):sha(path)};verify_inputs(case,hashes)
++            path.write_bytes(b'changed')
++            with self.assertRaises(ValueError):verify_inputs(case,hashes)
++    def test_owned_process_lifecycle_only(self):
++        with tempfile.TemporaryDirectory(prefix='amd-TEST_ONLY-lifecycle-') as name:
++            directory=Path(name)
++            binary=Path(sys.executable).resolve()
++            child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)',name])
++            try:
++                import time
++                deadline=time.monotonic()+3
++                while find_server(binary,directory)!=child.pid and time.monotonic()<deadline:time.sleep(.01)
++                self.assertEqual(find_server(binary,directory),child.pid)
++                with self.assertRaises(RuntimeError):stop_owned(os.getpid(),binary,directory)
++                stop_owned(child.pid,binary,directory)
++                child.wait(timeout=3)
++                self.assertNotEqual(child.returncode,0)
++                # An already-reaped server is a successful cleanup, not a new
++                # error that can mask its original failure.
++                stop_owned(child.pid,binary,directory)
++            finally:
++                if child.poll() is None:child.kill();child.wait()
++    def test_exact_oracle_ties_and_noncontiguous_ids(self):
++        import numpy as np
++        from prepare_data import nearest
++        base=np.array([[0.,0.],[1.,0.],[-1.,0.],[4.,0.]],dtype=np.float64)
++        self.assertEqual(nearest(base,np.array([[0.,0.]]),np.array([10,30,20,40]),3),[[10,20,30]])
++
++if __name__=='__main__':unittest.main()
+diff --git a/tools/hipvs_bridge/seekdb_cuvs_bridge.c b/tools/hipvs_bridge/seekdb_cuvs_bridge.c
+index 88694f339..16250f718 100644
+--- a/tools/hipvs_bridge/seekdb_cuvs_bridge.c
++++ b/tools/hipvs_bridge/seekdb_cuvs_bridge.c
+@@ -1,4 +1,7 @@
+ /* seekdb <-> hipVS bridge: plain-C CAGRA kNN; all cuVS/ROCm deps live here. */
++#ifndef _GNU_SOURCE
++#define _GNU_SOURCE
++#endif
+ #include "seekdb_cuvs_bridge.h"
+ #include <cuvs/core/c_api.h>
+ #include <cuvs/neighbors/cagra.h>
+@@ -10,19 +13,63 @@
+ #endif
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <stdint.h>
++#include <limits.h>
++#include <pthread.h>
++#include "sk_cpu_affinity.h"
++
++typedef struct {
++  void *query, *ids, *dist;
++  size_t query_bytes, ids_bytes, dist_bytes;
++} sk_workspace;
+ 
+ typedef struct {
+   cuvsResources_t        res;
+   cuvsCagraIndexParams_t ip;
+   cuvsCagraIndex_t       idx;
+   long n, dim;
++  pthread_mutex_t mutex;
++  cuvsCagraSearchParams_t search_params;
++  size_t default_itopk;
++  sk_workspace workspace;
+ } sk_cuvs_index;
+ 
+-void* seekdb_cuvs_build(const float* base, long n, long dim)
++static int sk_bytes(long rows, long cols, size_t width, size_t *bytes)
+ {
++  if (rows <= 0 || cols <= 0 || (size_t)rows > SIZE_MAX / width / (size_t)cols) return 0;
++  *bytes = (size_t)rows * (size_t)cols * width;
++  return 1;
++}
++
++static void sk_release(sk_cuvs_index *h, sk_workspace *w)
++{
++  if (w->query) cuvsRMMFree(h->res, w->query, w->query_bytes);
++  if (w->ids) cuvsRMMFree(h->res, w->ids, w->ids_bytes);
++  if (w->dist) cuvsRMMFree(h->res, w->dist, w->dist_bytes);
++  *w = (sk_workspace){NULL, NULL, NULL, 0, 0, 0};
++}
++
++/* Allocate before releasing the old buffer: failure leaves a usable cache. */
++static int sk_reserve(sk_cuvs_index *h, void **ptr, size_t *capacity, size_t bytes)
++{
++  void *replacement = NULL;
++  if (*capacity >= bytes) return 1;
++  if (cuvsRMMAlloc(h->res, &replacement, bytes) != CUVS_SUCCESS) return 0;
++  if (*ptr) cuvsRMMFree(h->res, *ptr, *capacity);
++  *ptr = replacement;
++  *capacity = bytes;
++  return 1;
++}
++
++static void* sk_core_build(const float* base, long n, long dim)
++{
++  size_t bytes;
++  if (!base || n > UINT_MAX || !sk_bytes(n, dim, sizeof(float), &bytes)) return NULL;
+   sk_cuvs_index* h = (sk_cuvs_index*)calloc(1, sizeof(*h));
+   if (!h) return NULL;
+-  if (cuvsResourcesCreate(&h->res) != CUVS_SUCCESS) { free(h); return NULL; }
++  if (pthread_mutex_init(&h->mutex, NULL) != 0) { free(h); return NULL; }
++  sk_cpu_scope affinity = sk_compact_begin();
++  if (cuvsResourcesCreate(&h->res) != CUVS_SUCCESS) { sk_compact_end(&affinity); pthread_mutex_destroy(&h->mutex); free(h); return NULL; }
+ 
+   DLManagedTensor dset; long ds[2] = {n, dim};
+   dset.dl_tensor.data = (void*)base;
+@@ -33,86 +80,105 @@ void* seekdb_cuvs_build(const float* base, long n, long dim)
+ 
+   if (cuvsCagraIndexParamsCreate(&h->ip) != CUVS_SUCCESS) goto fail_res;
+   h->ip->build_algo = NN_DESCENT;
+-  h->ip->graph_degree = 128;
+-  h->ip->intermediate_graph_degree = 256;
+-  h->ip->nn_descent_niter = 100;
++  h->ip->graph_degree = 48;
++  h->ip->intermediate_graph_degree = 48;
++  h->ip->nn_descent_niter = 12;
+   if (cuvsCagraIndexCreate(&h->idx)      != CUVS_SUCCESS) goto fail_ip;
+   if (cuvsCagraBuild(h->res, h->ip, &dset, h->idx) != CUVS_SUCCESS) goto fail_idx;
+   h->n = n; h->dim = dim;
++  sk_compact_end(&affinity);
+   return h;
+ 
+ fail_idx: cuvsCagraIndexDestroy(h->idx);
+ fail_ip:  cuvsCagraIndexParamsDestroy(h->ip);
+-fail_res: cuvsResourcesDestroy(h->res); free(h);
++fail_res: cuvsResourcesDestroy(h->res); sk_compact_end(&affinity); pthread_mutex_destroy(&h->mutex); free(h);
+   fprintf(stderr, "[seekdb_cuvs] build failed: %s\n", cuvsGetLastErrorText());
+   return NULL;
+ }
+ 
+-int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
++static int sk_core_search(void* handle, const float* query, long nq, long topk,
+                        unsigned int* out_ids, float* out_dist)
+ {
+   sk_cuvs_index* h = (sk_cuvs_index*)handle;
+-  if (!h) return 1;
++  size_t qb, ib, db;
++  if (!h || !query || !out_ids || topk > h->n || (size_t)topk > SIZE_MAX / 4 ||
++      !sk_bytes(nq, h->dim, sizeof(float), &qb) ||
++      !sk_bytes(nq, topk, sizeof(unsigned), &ib) ||
++      !sk_bytes(nq, topk, sizeof(float), &db)) return 1;
++  pthread_mutex_lock(&h->mutex);
+   int rc = 0;
+-  float* qd = 0; unsigned* nd = 0; float* dd = 0; cuvsCagraSearchParams_t sp = 0;
+-  if (cuvsRMMAlloc(h->res, (void**)&qd, sizeof(float)*nq*h->dim)  != CUVS_SUCCESS) { rc=10; goto done; }
+-  if (cuvsRMMAlloc(h->res, (void**)&nd, sizeof(unsigned)*nq*topk) != CUVS_SUCCESS) { rc=11; goto done; }
+-  if (cuvsRMMAlloc(h->res, (void**)&dd, sizeof(float)*nq*topk)    != CUVS_SUCCESS) { rc=12; goto done; }
+-  if (cudaMemcpy(qd, query, sizeof(float)*nq*h->dim, cudaMemcpyDefault) != cudaSuccess) { rc=13; goto done; }
++  sk_workspace temporary = {NULL, NULL, NULL, 0, 0, 0};
++  /* Keep at most 16 MiB per buffer per index; large batch calls are transient. */
++  const size_t cache_limit = 16UL * 1024 * 1024;
++  sk_workspace *w = (qb <= cache_limit && ib <= cache_limit && db <= cache_limit) ? &h->workspace : &temporary;
++  if (!sk_reserve(h, &w->query, &w->query_bytes, qb)) { rc=10; goto done; }
++  if (!sk_reserve(h, &w->ids, &w->ids_bytes, ib)) { rc=11; goto done; }
++  if (!sk_reserve(h, &w->dist, &w->dist_bytes, db)) { rc=12; goto done; }
++  if (cudaMemcpy(w->query, query, qb, cudaMemcpyDefault) != cudaSuccess) { rc=13; goto done; }
+   {
+     DLManagedTensor qt, nt, dt; long qs[2]={nq,h->dim}, nsh[2]={nq,topk}, dsh[2]={nq,topk};
+-    qt.dl_tensor.data=qd; qt.dl_tensor.device.device_type=kDLCUDA; qt.dl_tensor.device.device_id=0;
++    qt.dl_tensor.data=w->query; qt.dl_tensor.device.device_type=kDLCUDA; qt.dl_tensor.device.device_id=0;
+     qt.dl_tensor.ndim=2; qt.dl_tensor.dtype.code=kDLFloat; qt.dl_tensor.dtype.bits=32; qt.dl_tensor.dtype.lanes=1;
+     qt.dl_tensor.shape=qs; qt.dl_tensor.strides=0; qt.dl_tensor.byte_offset=0;
+-    nt=qt; nt.dl_tensor.data=nd; nt.dl_tensor.dtype.code=kDLUInt; nt.dl_tensor.shape=nsh;
+-    dt=qt; dt.dl_tensor.data=dd; dt.dl_tensor.dtype.code=kDLFloat; dt.dl_tensor.shape=dsh;
+-    if (cuvsCagraSearchParamsCreate(&sp) != CUVS_SUCCESS) { rc=14; goto done; }
++    nt=qt; nt.dl_tensor.data=w->ids; nt.dl_tensor.dtype.code=kDLUInt; nt.dl_tensor.shape=nsh;
++    dt=qt; dt.dl_tensor.data=w->dist; dt.dl_tensor.dtype.code=kDLFloat; dt.dl_tensor.shape=dsh;
++    if (!h->search_params) {
++      if (cuvsCagraSearchParamsCreate(&h->search_params) != CUVS_SUCCESS) { rc=14; goto done; }
++      h->default_itopk = h->search_params->itopk_size;
++    }
+     {
+       size_t required_itopk = (size_t)topk * 4;
+-      if (required_itopk < 512) required_itopk = 512;
+-      if (sp->itopk_size < required_itopk) sp->itopk_size = required_itopk;
+-      sp->search_width = 4;
++      if (required_itopk < 1024) required_itopk = 1024;
++      h->search_params->itopk_size = h->default_itopk > required_itopk ? h->default_itopk : required_itopk;
++      h->search_params->search_width = 128;
++      h->search_params->algo = MULTI_CTA;
+     }
+     cuvsFilter f; f.type=NO_FILTER; f.addr=(uintptr_t)0;
+-    if (cuvsCagraSearch(h->res, sp, h->idx, &qt, &nt, &dt, f) != CUVS_SUCCESS) { rc=15; goto done; }
+-    if (cudaMemcpy(out_ids, nd, sizeof(unsigned)*nq*topk, cudaMemcpyDefault) != cudaSuccess) { rc=16; goto done; }
+-    if (out_dist) cudaMemcpy(out_dist, dd, sizeof(float)*nq*topk, cudaMemcpyDefault);
++    if (cuvsCagraSearch(h->res, h->search_params, h->idx, &qt, &nt, &dt, f) != CUVS_SUCCESS) { rc=15; goto done; }
++    if (cudaMemcpy(out_ids, w->ids, ib, cudaMemcpyDefault) != cudaSuccess) { rc=16; goto done; }
++    if (out_dist && cudaMemcpy(out_dist, w->dist, db, cudaMemcpyDefault) != cudaSuccess) { rc=17; goto done; }
+   }
+ done:
+-  if (sp) cuvsCagraSearchParamsDestroy(sp);
+-  if (dd) cuvsRMMFree(h->res, dd, sizeof(float)*nq*topk);
+-  if (nd) cuvsRMMFree(h->res, nd, sizeof(unsigned)*nq*topk);
+-  if (qd) cuvsRMMFree(h->res, qd, sizeof(float)*nq*h->dim);
++  sk_release(h, &temporary);
++  pthread_mutex_unlock(&h->mutex);
+   if (rc) fprintf(stderr, "[seekdb_cuvs] search rc=%d: %s\n", rc, cuvsGetLastErrorText());
+   return rc;
+ }
+ 
+-void seekdb_cuvs_free(void* handle)
++static void sk_core_free(void* handle)
+ {
+   sk_cuvs_index* h = (sk_cuvs_index*)handle;
+   if (!h) return;
++  sk_release(h, &h->workspace);
++  if (h->search_params) cuvsCagraSearchParamsDestroy(h->search_params);
+   cuvsCagraIndexDestroy(h->idx);
+   cuvsCagraIndexParamsDestroy(h->ip);
+   cuvsResourcesDestroy(h->res);
++  pthread_mutex_destroy(&h->mutex);
+   free(h);
+ }
+ 
+-int seekdb_cuvs_serialize(void* handle, const char* filename)
++static int sk_core_serialize(void* handle, const char* filename)
+ {
+   sk_cuvs_index* index = (sk_cuvs_index*)handle;
+   if (!index || !filename) return 1;
+-  if (cuvsCagraSerialize(index->res, filename, index->idx, true) != CUVS_SUCCESS) {
++  pthread_mutex_lock(&index->mutex);
++  int result = cuvsCagraSerialize(index->res, filename, index->idx, true);
++  pthread_mutex_unlock(&index->mutex);
++  if (result != CUVS_SUCCESS) {
+     fprintf(stderr, "[seekdb_cuvs] serialize failed: %s\n", cuvsGetLastErrorText());
+     return 1;
+   }
+   return 0;
+ }
+ 
+-void* seekdb_cuvs_deserialize(const char* filename, long n, long dim)
++static void* sk_core_deserialize(const char* filename, long n, long dim)
+ {
+-  if (!filename || n <= 0 || dim <= 0) return NULL;
++  size_t bytes;
++  if (!filename || n > UINT_MAX || !sk_bytes(n, dim, sizeof(float), &bytes)) return NULL;
+   sk_cuvs_index* index = (sk_cuvs_index*)calloc(1, sizeof(*index));
+   if (!index) return NULL;
++  if (pthread_mutex_init(&index->mutex, NULL) != 0) { free(index); return NULL; }
+   if (cuvsResourcesCreate(&index->res) != CUVS_SUCCESS) goto fail;
+   if (cuvsCagraIndexParamsCreate(&index->ip) != CUVS_SUCCESS) goto fail_res;
+   if (cuvsCagraIndexCreate(&index->idx) != CUVS_SUCCESS) goto fail_ip;
+@@ -139,10 +205,180 @@ fail_res:
+   cuvsResourcesDestroy(index->res);
+ fail:
+   fprintf(stderr, "[seekdb_cuvs] deserialize failed: %s\n", cuvsGetLastErrorText());
++  pthread_mutex_destroy(&index->mutex);
+   free(index);
+   return NULL;
+ }
+ 
++/* All GPU objects, streams and their teardown live on one joinable large-stack
++ * worker per index. The existing outer adaptor's large-stack boundary remains.
++ * The control lock is separate from sk_cuvs_index::mutex: core calls never run
++ * while this lock is held. A single slot bounds queued work and caller buffers
++ * remain borrowed only until the synchronous submit returns. */
++typedef struct sk_worker sk_worker;
++typedef int (*sk_job_fn)(sk_worker *, void *);
++struct sk_worker {
++  pthread_t thread;
++  pthread_mutex_t control;
++  pthread_cond_t changed;
++  void *core;
++  sk_job_fn job;
++  void *argument;
++  unsigned active;
++  int device, startup_done, startup_rc, stopping, busy, ready, done, result;
++};
++
++static void *sk_worker_main(void *opaque)
++{
++  sk_worker *w = (sk_worker *)opaque;
++  int rc = cudaSetDevice(w->device) == cudaSuccess ? 0 : 1;
++  pthread_mutex_lock(&w->control);
++  w->startup_rc = rc;
++  w->startup_done = 1;
++  pthread_cond_broadcast(&w->changed);
++  if (rc) { pthread_mutex_unlock(&w->control); return NULL; }
++  for (;;) {
++    while (!w->ready && !w->stopping) pthread_cond_wait(&w->changed, &w->control);
++    if (!w->ready && w->stopping) break;
++    sk_job_fn job = w->job;
++    void *argument = w->argument;
++    w->ready = 0;
++    pthread_mutex_unlock(&w->control);
++    rc = job(w, argument);
++    /* Even an unsuccessful API may have enqueued work. Never release borrowed
++     * host pointers, change jobs or tear resources down before the stream ends. */
++    if (w->core && cuvsStreamSync(((sk_cuvs_index *)w->core)->res) != CUVS_SUCCESS) {
++      fprintf(stderr, "[seekdb_cuvs] worker stream sync failed: %s\n", cuvsGetLastErrorText());
++      if (!rc) rc = 18;
++    }
++    pthread_mutex_lock(&w->control);
++    w->result = rc;
++    w->done = 1;
++    pthread_cond_broadcast(&w->changed);
++  }
++  pthread_mutex_unlock(&w->control);
++  if (w->core) sk_core_free(w->core);
++  return NULL;
++}
++
++static sk_worker *sk_worker_create(void)
++{
++  sk_worker *w = (sk_worker *)calloc(1, sizeof(*w));
++  pthread_attr_t attr;
++  int rc;
++  if (!w) return NULL;
++  if (cudaGetDevice(&w->device) != cudaSuccess) { free(w); return NULL; }
++  if (pthread_mutex_init(&w->control, NULL)) { free(w); return NULL; }
++  if (pthread_cond_init(&w->changed, NULL)) { pthread_mutex_destroy(&w->control); free(w); return NULL; }
++  if (pthread_attr_init(&attr)) goto fail;
++  rc = pthread_attr_setstacksize(&attr, 32UL * 1024 * 1024);
++  if (!rc) rc = pthread_create(&w->thread, &attr, sk_worker_main, w);
++  pthread_attr_destroy(&attr);
++  if (rc) goto fail;
++  pthread_mutex_lock(&w->control);
++  while (!w->startup_done) pthread_cond_wait(&w->changed, &w->control);
++  rc = w->startup_rc;
++  pthread_mutex_unlock(&w->control);
++  if (!rc) return w;
++  pthread_join(w->thread, NULL);
++fail:
++  pthread_cond_destroy(&w->changed);
++  pthread_mutex_destroy(&w->control);
++  free(w);
++  return NULL;
++}
++
++static int sk_worker_submit(sk_worker *w, sk_job_fn job, void *argument)
++{
++  if (!w) return 1;
++  pthread_mutex_lock(&w->control);
++  ++w->active; /* Includes callers waiting for the one bounded slot. */
++  while (w->busy && !w->stopping) pthread_cond_wait(&w->changed, &w->control);
++  if (w->stopping) {
++    --w->active;
++    pthread_cond_broadcast(&w->changed);
++    pthread_mutex_unlock(&w->control);
++    return 1;
++  }
++  w->busy = 1;
++  w->done = 0;
++  w->argument = argument;
++  w->job = job;
++  w->ready = 1;
++  pthread_cond_broadcast(&w->changed);
++  while (!w->done) pthread_cond_wait(&w->changed, &w->control);
++  int rc = w->result;
++  w->argument = NULL;
++  w->busy = 0;
++  --w->active;
++  pthread_cond_broadcast(&w->changed);
++  pthread_mutex_unlock(&w->control);
++  return rc;
++}
++
++void seekdb_cuvs_free(void *handle)
++{
++  sk_worker *w = (sk_worker *)handle;
++  if (!w) return;
++  /* As for the original C handle API, ownership must prevent new calls after
++   * free begins. Already registered executing/queued callers are drained. */
++  pthread_mutex_lock(&w->control);
++  w->stopping = 1;
++  pthread_cond_broadcast(&w->changed);
++  while (w->active) pthread_cond_wait(&w->changed, &w->control);
++  pthread_mutex_unlock(&w->control);
++  pthread_join(w->thread, NULL);
++  pthread_cond_destroy(&w->changed);
++  pthread_mutex_destroy(&w->control);
++  free(w);
++}
++
++typedef struct { const float *base; const char *filename; long n, dim; } sk_open_args;
++static int sk_open_job(sk_worker *w, void *opaque)
++{
++  sk_open_args *a = (sk_open_args *)opaque;
++  w->core = a->filename ? sk_core_deserialize(a->filename, a->n, a->dim)
++                        : sk_core_build(a->base, a->n, a->dim);
++  return w->core ? 0 : 1;
++}
++
++static void *sk_open(const float *base, const char *filename, long n, long dim)
++{
++  size_t bytes;
++  if ((!base && !filename) || n > UINT_MAX || !sk_bytes(n, dim, sizeof(float), &bytes)) return NULL;
++  sk_worker *w = sk_worker_create();
++  if (!w) return NULL;
++  sk_open_args a = {base, filename, n, dim};
++  if (sk_worker_submit(w, sk_open_job, &a)) { seekdb_cuvs_free(w); return NULL; }
++  return w;
++}
++
++void *seekdb_cuvs_build(const float *base, long n, long dim)
++{ return sk_open(base, NULL, n, dim); }
++
++void *seekdb_cuvs_deserialize(const char *filename, long n, long dim)
++{ return sk_open(NULL, filename, n, dim); }
++
++typedef struct { const float *query; long nq, topk; unsigned *ids; float *dist; } sk_search_args;
++static int sk_search_job(sk_worker *w, void *opaque)
++{
++  sk_search_args *a = (sk_search_args *)opaque;
++  return sk_core_search(w->core, a->query, a->nq, a->topk, a->ids, a->dist);
++}
++
++int seekdb_cuvs_search(void *handle, const float *query, long nq, long topk,
++                       unsigned *ids, float *dist)
++{
++  sk_search_args a = {query, nq, topk, ids, dist};
++  return sk_worker_submit((sk_worker *)handle, sk_search_job, &a);
++}
++
++static int sk_serialize_job(sk_worker *w, void *filename)
++{ return sk_core_serialize(w->core, (const char *)filename); }
++
++int seekdb_cuvs_serialize(void *handle, const char *filename)
++{ return sk_worker_submit((sk_worker *)handle, sk_serialize_job, (void *)filename); }
++
+ int seekdb_cuvs_cagra_knn(const float* base, long n, long dim,
+                           const float* query, long nq, long topk,
+                           unsigned int* out_ids)
+diff --git a/tools/hipvs_bridge/sk_cpu_affinity.h b/tools/hipvs_bridge/sk_cpu_affinity.h
+new file mode 100644
+index 000000000..1e9c88c8d
+--- /dev/null
++++ b/tools/hipvs_bridge/sk_cpu_affinity.h
+@@ -0,0 +1,209 @@
++/* Copyright (c) 2026 OceanBase. Licensed under Apache-2.0.
++ * Initial affinity compaction adapted from Terrified-of-Logic/seekdb-ans
++ * f9fe575be66f0ce789c894590aedeaa6d3fe30de; see contest/PROVENANCE.md.
++ * Resolve the calling task's effective quota and change only its build scope.
++ */
++#ifndef SEEKDB_SK_CPU_AFFINITY_H
++#define SEEKDB_SK_CPU_AFFINITY_H
++#include <sched.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <limits.h>
++#include <errno.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++/* Optional symbols: no new dependency when OpenMP is absent (host mocks). */
++extern int omp_get_max_threads(void) __attribute__((weak));
++extern void omp_set_num_threads(int) __attribute__((weak));
++#ifdef __cplusplus
++}
++#endif
++
++typedef struct {
++  cpu_set_t previous;
++  int changed;
++  int omp_previous;
++  int omp_changed;
++} sk_cpu_scope;
++
++static int sk_quota_budget(long long quota, long long period)
++{
++  if (quota <= 0 || period <= 0) return 0;
++  long long cores = quota / period;
++  return cores < 1 ? 1 : (cores > INT_MAX ? INT_MAX : (int)cores);
++}
++static int sk_min_budget(int a, int b)
++{ return a <= 0 ? b : (b <= 0 || a < b ? a : b); }
++static int sk_controller(const char *list, const char *wanted)
++{
++  size_t n = strlen(wanted);
++  for (const char *p = list; p && *p;) {
++    const char *end = strchr(p, ','); size_t len = end ? (size_t)(end-p) : strcspn(p, "\r\n");
++    if (len == n && memcmp(p, wanted, n) == 0) return 1;
++    p = end ? end+1 : NULL;
++  }
++  return 0;
++}
++static int sk_mount_unescape(const char *input, char *out, size_t capacity)
++{
++  size_t n = 0;
++  for (size_t i = 0; input[i]; ++i) {
++    unsigned char value = (unsigned char)input[i];
++    if (value == '\\' && input[i+1] >= '0' && input[i+1] <= '7' &&
++        input[i+2] && input[i+2] >= '0' && input[i+2] <= '7' &&
++        input[i+3] && input[i+3] >= '0' && input[i+3] <= '7') {
++      value = (unsigned char)((input[i+1]-'0')*64+(input[i+2]-'0')*8+input[i+3]-'0');
++      i += 3;
++    }
++    if (!value || n+1 >= capacity) return 0;
++    out[n++] = (char)value;
++  }
++  out[n] = 0; return 1;
++}
++static int sk_safe_member(const char *path)
++{
++  if (path[0] != '/') return 0;
++  for (const char *p = path; *p;) {
++    while (*p == '/') ++p;
++    size_t n = strcspn(p, "/");
++    if ((n == 1 && p[0] == '.') || (n == 2 && p[0] == '.' && p[1] == '.')) return 0;
++    p += n;
++  }
++  return 1;
++}
++static int sk_cpu_limit_at(const char *directory, int unified)
++{
++  char path[PATH_MAX], value[64]; long long quota = 0, period = 0;
++  int n = snprintf(path, sizeof(path), "%s/%s", directory,
++                   unified ? "cpu.max" : "cpu.cfs_quota_us");
++  if (n < 0 || (size_t)n >= sizeof(path)) return 0;
++  FILE *f = fopen(path, "r"); if (!f) return 0;
++  if (unified) {
++    int parsed = fscanf(f, "%63s %lld", value, &period); fclose(f);
++    if (parsed != 2 || strcmp(value, "max") == 0) return 0;
++    char *end = NULL; errno = 0; quota = strtoll(value, &end, 10);
++    return !errno && end && *end == 0 ? sk_quota_budget(quota, period) : 0;
++  }
++  int parsed = fscanf(f, "%lld", &quota); fclose(f);
++  n = snprintf(path, sizeof(path), "%s/cpu.cfs_period_us", directory);
++  if (parsed != 1 || n < 0 || (size_t)n >= sizeof(path)) return 0;
++  f = fopen(path, "r"); if (!f) return 0;
++  parsed = fscanf(f, "%lld", &period); fclose(f);
++  return parsed == 1 ? sk_quota_budget(quota, period) : 0;
++}
++static int sk_walk_cpu_limits(const char *mountpoint, const char *mountroot,
++                              const char *member, int unified)
++{
++  if (!sk_safe_member(member) || !sk_safe_member(mountroot) || mountpoint[0] != '/') return 0;
++  size_t rootlen = strlen(mountroot), floorlen = strlen(mountpoint);
++  const char *relative = member;
++  if (strcmp(mountroot, "/") != 0 && strncmp(member, mountroot, rootlen) == 0 &&
++      (member[rootlen] == '/' || member[rootlen] == 0)) relative = member+rootlen;
++  /* In a private cgroup namespace, membership is already relative to the mount. */
++  while (*relative == '/') ++relative;
++  char current[PATH_MAX];
++  int n = snprintf(current, sizeof(current), "%s%s%s", mountpoint, *relative ? "/" : "", relative);
++  if (n < 0 || (size_t)n >= sizeof(current)) return 0;
++  int budget = 0;
++  for (;;) {
++    budget = sk_min_budget(budget, sk_cpu_limit_at(current, unified));
++    if (strlen(current) <= floorlen) break;
++    char *slash = strrchr(current, '/');
++    if (!slash || (size_t)(slash-current) < floorlen) break;
++    *slash = 0;
++  }
++  return budget;
++}
++static int sk_cgroup_budget_from_files(const char *membership_file, const char *mountinfo_file)
++{
++  char unified[PATH_MAX] = {0}, legacy[PATH_MAX] = {0};
++  char line[PATH_MAX*3+512]; FILE *f = fopen(membership_file, "r");
++  if (!f) return 0;
++  while (fgets(line, sizeof(line), f)) {
++    char *first = strchr(line, ':'), *second = first ? strchr(first+1, ':') : NULL;
++    if (!second) continue;
++    *second = 0; char *path = second+1; path[strcspn(path, "\r\n")] = 0;
++    if (!sk_safe_member(path)) continue;
++    char *dest = second == first+1 ? unified : (sk_controller(first+1, "cpu") ? legacy : NULL);
++    if (dest && strlen(path) < PATH_MAX) memcpy(dest, path, strlen(path)+1);
++  }
++  fclose(f); f = fopen(mountinfo_file, "r"); if (!f) return 0;
++  int budget = 0;
++  while (fgets(line, sizeof(line), f)) {
++    char *separator = strstr(line, " - "); if (!separator) continue;
++    *separator = 0; char *right_save = NULL, *left_save = NULL;
++    char *fs = strtok_r(separator+3, " ", &right_save);
++    char *source = strtok_r(NULL, " ", &right_save);
++    char *options = strtok_r(NULL, " \r\n", &right_save);
++    if (!fs || !source || !options) continue;
++    int v2 = strcmp(fs, "cgroup2") == 0;
++    if ((!v2 && (strcmp(fs, "cgroup") != 0 || !sk_controller(options, "cpu"))) ||
++        !(v2 ? unified[0] : legacy[0])) continue;
++    char *rawroot = NULL, *rawmount = NULL, *token = strtok_r(line, " ", &left_save);
++    for (int i = 0; token && i <= 4; ++i, token = strtok_r(NULL, " ", &left_save)) {
++      if (i == 3) rawroot = token;
++      if (i == 4) rawmount = token;
++    }
++    char root[PATH_MAX], mount[PATH_MAX];
++    if (!rawroot || !rawmount || !sk_mount_unescape(rawroot, root, sizeof(root)) ||
++        !sk_mount_unescape(rawmount, mount, sizeof(mount))) continue;
++    size_t len = strlen(mount); while (len > 1 && mount[len-1] == '/') mount[--len] = 0;
++    budget = sk_min_budget(budget, sk_walk_cpu_limits(mount, root, v2 ? unified : legacy, v2));
++  }
++  fclose(f); return budget;
++}
++static int sk_cgroup_budget(void)
++{
++  const char *membership = "/proc/thread-self/cgroup";
++  const char *mountinfo = "/proc/thread-self/mountinfo";
++  FILE *probe = fopen(membership, "r");
++  if (probe) fclose(probe); else membership = "/proc/self/cgroup";
++  probe = fopen(mountinfo, "r");
++  if (probe) fclose(probe); else mountinfo = "/proc/self/mountinfo";
++  int budget = sk_cgroup_budget_from_files(membership, mountinfo);
++  if (!budget) {
++    budget = sk_cpu_limit_at("/sys/fs/cgroup", 1);
++    budget = sk_min_budget(budget, sk_cpu_limit_at("/sys/fs/cgroup/cpu", 0));
++  }
++  return budget;
++}
++static int sk_compact_mask(const cpu_set_t *allowed, int budget, cpu_set_t *chosen)
++{
++  int available = CPU_COUNT(allowed);
++  if (budget <= 0 || budget >= available) return 0;
++  CPU_ZERO(chosen); int added = 0;
++  for (int cpu = 0; cpu < CPU_SETSIZE && added < budget; ++cpu)
++    if (CPU_ISSET(cpu, allowed)) { CPU_SET(cpu, chosen); ++added; }
++  return added == budget;
++}
++static void sk_bound_omp(sk_cpu_scope *scope, int capacity)
++{
++  if (capacity > 0 && omp_get_max_threads && omp_set_num_threads) {
++    scope->omp_previous = omp_get_max_threads();
++    if (scope->omp_previous > capacity) {
++      omp_set_num_threads(capacity); scope->omp_changed = 1;
++    }
++  }
++}
++static sk_cpu_scope sk_compact_begin(void)
++{
++  sk_cpu_scope scope; memset(&scope, 0, sizeof(scope)); cpu_set_t chosen;
++  int budget = sk_cgroup_budget(), capacity = budget;
++  if (sched_getaffinity(0, sizeof(scope.previous), &scope.previous) == 0) {
++    int available = CPU_COUNT(&scope.previous);
++    capacity = sk_min_budget(available, budget);
++    if (sk_compact_mask(&scope.previous, budget, &chosen) &&
++        sched_setaffinity(0, sizeof(chosen), &chosen) == 0) scope.changed = 1;
++  }
++  sk_bound_omp(&scope, capacity);
++  return scope;
++}
++static void sk_compact_end(sk_cpu_scope *scope)
++{
++  if (scope->omp_changed && omp_set_num_threads) omp_set_num_threads(scope->omp_previous);
++  if (scope->changed && sched_setaffinity(0, sizeof(scope->previous), &scope->previous) != 0)
++    fprintf(stderr, "[seekdb_cuvs] warning: failed to restore build-thread CPU affinity\n");
++}
++#endif
+diff --git a/tools/hipvs_bridge/tests/mock_api.h b/tools/hipvs_bridge/tests/mock_api.h
+new file mode 100644
+index 000000000..341575e42
+--- /dev/null
++++ b/tools/hipvs_bridge/tests/mock_api.h
+@@ -0,0 +1,30 @@
++/* TEST_ONLY host shim. No GPU work, quality or throughput claim is possible. */
++#pragma once
++#include <stdint.h>
++#include <stddef.h>
++#include <stdbool.h>
++typedef struct { int device_type, device_id; } DLDevice;
++typedef struct { uint8_t code, bits; uint16_t lanes; } DLDataType;
++typedef struct { void *data; DLDevice device; int ndim; DLDataType dtype; int64_t *shape; int64_t *strides; uint64_t byte_offset; } DLTensor;
++typedef struct { DLTensor dl_tensor; void *manager_ctx; void *deleter; } DLManagedTensor;
++enum { kDLCPU=1, kDLCUDA=2, kDLFloat=2, kDLUInt=1, CUVS_SUCCESS=0, NN_DESCENT=1, NO_FILTER=0, MULTI_CTA=1, AUTO=3, cudaSuccess=0, cudaMemcpyDefault=4 };
++typedef int cuvsError_t;
++typedef void *cuvsResources_t;
++typedef struct { int build_algo, graph_degree, intermediate_graph_degree, nn_descent_niter; } *cuvsCagraIndexParams_t;
++typedef struct { size_t itopk_size, search_width; int algo; } *cuvsCagraSearchParams_t;
++typedef struct { int64_t n, dim; } *cuvsCagraIndex_t;
++typedef struct { int type; uintptr_t addr; } cuvsFilter;
++int cuvsResourcesCreate(cuvsResources_t *); int cuvsResourcesDestroy(cuvsResources_t);
++int cuvsStreamSync(cuvsResources_t);
++int cudaGetDevice(int *); int cudaSetDevice(int);
++int cuvsCagraIndexParamsCreate(cuvsCagraIndexParams_t *); int cuvsCagraIndexParamsDestroy(cuvsCagraIndexParams_t);
++int cuvsCagraIndexCreate(cuvsCagraIndex_t *); int cuvsCagraIndexDestroy(cuvsCagraIndex_t);
++int cuvsCagraBuild(cuvsResources_t,cuvsCagraIndexParams_t,DLManagedTensor *,cuvsCagraIndex_t);
++int cuvsRMMAlloc(cuvsResources_t,void **,size_t); int cuvsRMMFree(cuvsResources_t,void *,size_t);
++int cuvsCagraSearchParamsCreate(cuvsCagraSearchParams_t *); int cuvsCagraSearchParamsDestroy(cuvsCagraSearchParams_t);
++int cuvsCagraSearch(cuvsResources_t,cuvsCagraSearchParams_t,cuvsCagraIndex_t,DLManagedTensor *,DLManagedTensor *,DLManagedTensor *,cuvsFilter);
++int cudaMemcpy(void *,const void *,size_t,int);
++int cuvsCagraSerialize(cuvsResources_t,const char *,cuvsCagraIndex_t,bool);
++int cuvsCagraDeserialize(cuvsResources_t,const char *,cuvsCagraIndex_t);
++int cuvsCagraIndexGetSize(cuvsCagraIndex_t,int64_t *); int cuvsCagraIndexGetDims(cuvsCagraIndex_t,int64_t *);
++const char *cuvsGetLastErrorText(void);
+diff --git a/tools/hipvs_bridge/tests/run_host_tests.sh b/tools/hipvs_bridge/tests/run_host_tests.sh
+new file mode 100644
+index 000000000..525f68712
+--- /dev/null
++++ b/tools/hipvs_bridge/tests/run_host_tests.sh
+@@ -0,0 +1,18 @@
++#!/usr/bin/env bash
++set -Eeuo pipefail
++HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
++OUT=$(mktemp -d "${TMPDIR:-/var/tmp}/seekdb-amd-host-XXXXXX")
++trap 'rm -rf -- "$OUT"' EXIT
++for path in cuvs/core/c_api.h cuvs/neighbors/cagra.h dlpack/dlpack.h cuda_runtime.h; do
++  mkdir -p "$OUT/include/$(dirname "$path")"
++  printf '#include "mock_api.h"\n' > "$OUT/include/$path"
++done
++"${CXX:-g++}" -std=gnu++17 -Wall -Wextra -Werror -Wno-misleading-indentation -pthread \
++  -fsanitize=address,undefined -fno-omit-frame-pointer -g \
++  -I"$HERE" -I"$OUT/include" "$HERE/test_workspace.cpp" -o "$OUT/test-workspace"
++ASAN_OPTIONS=detect_leaks=1 "$OUT/test-workspace"
++
++"${CXX:-g++}" -std=gnu++17 -Wall -Wextra -Werror -pthread \
++  -fsanitize=address,undefined -fno-omit-frame-pointer -g \
++  "$HERE/test_cpu_budget.cpp" -o "$OUT/test-cpu-budget"
++ASAN_OPTIONS=detect_leaks=1 "$OUT/test-cpu-budget"
+diff --git a/tools/hipvs_bridge/tests/test_cpu_budget.cpp b/tools/hipvs_bridge/tests/test_cpu_budget.cpp
+new file mode 100644
+index 000000000..aab5939f4
+--- /dev/null
++++ b/tools/hipvs_bridge/tests/test_cpu_budget.cpp
+@@ -0,0 +1,64 @@
++#include "../sk_cpu_affinity.h"
++#include <cassert>
++#include <filesystem>
++#include <fstream>
++#include <string>
++#include <unistd.h>
++static thread_local int fake_omp = 128;
++extern "C" int omp_get_max_threads(void) { return fake_omp; }
++extern "C" void omp_set_num_threads(int n) { assert(n > 0); fake_omp = n; }
++namespace fs = std::filesystem;
++static void write(const fs::path &p, const std::string &s) {
++  fs::create_directories(p.parent_path()); std::ofstream f(p); f << s; assert(f.good());
++}
++static std::string escape(const fs::path &p) {
++  std::string out; for (char c : p.string()) out += c == ' ' ? "\\040" : std::string(1,c); return out;
++}
++static int budget(const fs::path &root, const std::string &membership,
++                  const std::string &mountroot, bool unified) {
++  write(root/"self", membership);
++  std::string line = "1 0 0:1 " + mountroot + " " + escape(root/"cg space") +
++      " rw - " + (unified ? "cgroup2 cgroup rw\n" : "cgroup cgroup rw,cpu,cpuacct\n");
++  write(root/"mountinfo", line);
++  return sk_cgroup_budget_from_files((root/"self").c_str(), (root/"mountinfo").c_str());
++}
++int main() {
++  assert(sk_quota_budget(2400000,100000)==24);
++  assert(sk_quota_budget(50000,100000)==1);
++  assert(sk_quota_budget(-1,100000)==0 && sk_quota_budget(1,0)==0);
++  assert(sk_controller("cpu,cpuacct","cpu") && !sk_controller("cpuacct,cpuset","cpu"));
++  char pattern[]="/var/tmp/seekdb-cpu-budget-XXXXXX"; char *made=mkdtemp(pattern); assert(made);
++  fs::path root(made), cg=root/"cg space";
++  write(cg/"cpu.max","max 100000\n");
++  write(cg/"service/cpu.max","2400000 100000\n");
++  write(cg/"service/job/cpu.max","max 100000\n");
++  assert(budget(root,"0::/service/job\n","/",true)==24);
++  write(cg/"cpu.max","1600000 100000\n");
++  assert(budget(root,"0::/service/job\n","/",true)==16);
++  write(cg/"service/job/cpu.max","800000 100000\n");
++  assert(budget(root,"0::/service/job\n","/",true)==8);
++  write(cg/"cpu.max","max 100000\n");
++  assert(budget(root,"0::/pods/contest/service/job\n","/pods/contest",true)==8);
++  write(cg/"cpu.max","600000 100000\n");
++  assert(budget(root,"0::/\n","/pods/contest",true)==6);
++  write(cg/"cpu.max","max 100000\n");
++  write(cg/"service/job/cpu.max","oops 100000\n");
++  write(cg/"service/cpu.max","max 100000\n");
++  assert(budget(root,"0::/service/job\n","/",true)==0);
++  assert(budget(root,"0::/../escape\n","/",true)==0);
++  write(cg/"cpu.cfs_quota_us","1600000\n");write(cg/"cpu.cfs_period_us","100000\n");
++  write(cg/"service/job/cpu.cfs_quota_us","2400000\n");write(cg/"service/job/cpu.cfs_period_us","100000\n");
++  assert(budget(root,"5:cpu,cpuacct:/service/job\n","/",false)==16);
++  write(cg/"cpu.cfs_quota_us","-1\n");
++  assert(budget(root,"5:cpu,cpuacct:/service/job\n","/",false)==24);
++  sk_cpu_scope scope{}; fake_omp=128; sk_bound_omp(&scope,16);
++  assert(fake_omp==16 && scope.omp_previous==128 && scope.omp_changed);
++  sk_compact_end(&scope);assert(fake_omp==128);
++  scope={}; fake_omp=8;sk_bound_omp(&scope,16);assert(fake_omp==8 && !scope.omp_changed);
++  cpu_set_t before,after; assert(sched_getaffinity(0,sizeof(before),&before)==0);
++  fake_omp=128;scope=sk_compact_begin();assert(fake_omp<=CPU_COUNT(&before));
++  sk_compact_end(&scope);assert(fake_omp==128);
++  assert(sched_getaffinity(0,sizeof(after),&after)==0 && CPU_EQUAL(&before,&after));
++  assert(root.string().find("/var/tmp/seekdb-cpu-budget-")==0);fs::remove_all(root);
++  puts("CPU budget: v2 ancestors/namespaces, combined v1, malformed limits, OpenMP ICV and affinity restore PASS");
++}
+diff --git a/tools/hipvs_bridge/tests/test_workspace.cpp b/tools/hipvs_bridge/tests/test_workspace.cpp
+new file mode 100644
+index 000000000..84d65fa26
+--- /dev/null
++++ b/tools/hipvs_bridge/tests/test_workspace.cpp
+@@ -0,0 +1,146 @@
++// TEST_ONLY: execute the actual bridge against a host fault-injection shim.
++#include "mock_api.h"
++#include <cassert>
++#include <cstdlib>
++#include <cstring>
++#include <cstdio>
++#include <climits>
++#include <map>
++#include <thread>
++#include <vector>
++#include <atomic>
++#include "../seekdb_cuvs_bridge.c"
++static std::map<void *,size_t> allocations;
++static int alloc_calls=0, params_calls=0, fail_alloc=-1, copies=0, fail_copy=-1;
++static int resources=0, indexes=0, index_params=0, search_params=0;
++static int fail_stage=0;
++static std::atomic<int> active{0};
++static std::atomic<bool> hold_search{false};
++static std::map<void *,std::thread::id> resource_threads;
++static thread_local int current_device=-1;
++int cudaGetDevice(int *device) { if(fail_stage==8)return 1; *device=3;return 0; }
++int cudaSetDevice(int device) { if(fail_stage==9)return 1;current_device=device;return 0; }
++int cuvsResourcesCreate(cuvsResources_t *r) {
++  assert(current_device==3);
++  pthread_attr_t attr;void *address;size_t size;
++  assert(!pthread_getattr_np(pthread_self(),&attr));
++  assert(!pthread_attr_getstack(&attr,&address,&size) && size>=32UL*1024*1024);
++  pthread_attr_destroy(&attr);
++  if(fail_stage==1) return 1; *r=malloc(1); ++resources;
++  resource_threads[*r]=std::this_thread::get_id();return 0;
++}
++int cuvsResourcesDestroy(cuvsResources_t r) {
++  assert(resource_threads.at(r)==std::this_thread::get_id());resource_threads.erase(r);
++  free(r); --resources; return 0;
++}
++int cuvsStreamSync(cuvsResources_t r) {
++  assert(resource_threads.at(r)==std::this_thread::get_id());return fail_stage==7 ? 1 : 0;
++}
++int cuvsCagraIndexParamsCreate(cuvsCagraIndexParams_t *p) { if(fail_stage==2) return 1; *p=(cuvsCagraIndexParams_t)calloc(1,sizeof(**p)); ++index_params; return 0; }
++int cuvsCagraIndexParamsDestroy(cuvsCagraIndexParams_t p) { free(p); --index_params; return 0; }
++int cuvsCagraIndexCreate(cuvsCagraIndex_t *p) { if(fail_stage==3) return 1; *p=(cuvsCagraIndex_t)calloc(1,sizeof(**p)); ++indexes; return 0; }
++int cuvsCagraIndexDestroy(cuvsCagraIndex_t p) { free(p); --indexes; return 0; }
++int cuvsCagraBuild(cuvsResources_t,cuvsCagraIndexParams_t p,DLManagedTensor *d,cuvsCagraIndex_t i) {
++  assert(p->build_algo==NN_DESCENT && p->graph_degree==48 && p->intermediate_graph_degree==48 && p->nn_descent_niter==12);
++  if(fail_stage==4) return 1;
++  i->n=d->dl_tensor.shape[0]; i->dim=d->dl_tensor.shape[1]; return 0;
++}
++int cuvsRMMAlloc(cuvsResources_t,void **p,size_t n) { if (++alloc_calls==fail_alloc) return 1; *p=malloc(n); assert(*p); allocations[*p]=n; return 0; }
++int cuvsRMMFree(cuvsResources_t,void *p,size_t n) { assert(allocations.at(p)==n); allocations.erase(p); free(p); return 0; }
++int cuvsCagraSearchParamsCreate(cuvsCagraSearchParams_t *p) { if(fail_stage==5) return 1; *p=(cuvsCagraSearchParams_t)calloc(1,sizeof(**p)); (*p)->itopk_size=64; ++params_calls; ++search_params; return 0; }
++int cuvsCagraSearchParamsDestroy(cuvsCagraSearchParams_t p) { free(p); --search_params; return 0; }
++int cuvsCagraSearch(cuvsResources_t r,cuvsCagraSearchParams_t p,cuvsCagraIndex_t,DLManagedTensor *,DLManagedTensor *n,DLManagedTensor *d,cuvsFilter) {
++  if(fail_stage==6) return 1;
++  assert(resource_threads.at(r)==std::this_thread::get_id() && current_device==3);
++  assert(++active==1); std::this_thread::yield();
++  while(hold_search.load()) std::this_thread::yield();
++  const long k=n->dl_tensor.shape[1], count=n->dl_tensor.shape[0]*k;
++  assert(p->itopk_size==(size_t)(k*4>1024?k*4:1024) && p->search_width==128 && p->algo==MULTI_CTA);
++  for(long j=0;j<count;++j) { ((unsigned *)n->dl_tensor.data)[j]=(unsigned)(j%k); ((float *)d->dl_tensor.data)[j]=(float)(j%k); }
++  --active; return 0;
++}
++int cudaMemcpy(void *d,const void *s,size_t n,int) { if (++copies==fail_copy) return 1; memcpy(d,s,n); return 0; }
++int cuvsCagraSerialize(cuvsResources_t,const char *,cuvsCagraIndex_t,bool) { return 0; }
++int cuvsCagraDeserialize(cuvsResources_t,const char *,cuvsCagraIndex_t i) { i->n=1000;i->dim=8;return 0; }
++int cuvsCagraIndexGetSize(cuvsCagraIndex_t i,int64_t *n) { *n=i->n;return 0; }
++int cuvsCagraIndexGetDims(cuvsCagraIndex_t i,int64_t *d) { *d=i->dim;return 0; }
++const char *cuvsGetLastErrorText(void) { return "TEST_ONLY injected error"; }
++static void clean() { assert(allocations.empty() && resource_threads.empty() && !resources && !indexes && !index_params && !search_params); }
++int main() {
++  assert(sk_quota_budget(2400000,100000)==24);
++  assert(sk_quota_budget(50000,100000)==1);
++  assert(sk_quota_budget(-1,100000)==0 && sk_quota_budget(1,0)==0);
++  cpu_set_t allowed,chosen,before,after;
++  CPU_ZERO(&allowed); CPU_SET(2,&allowed);CPU_SET(5,&allowed);CPU_SET(8,&allowed);
++  assert(sk_compact_mask(&allowed,2,&chosen) && CPU_COUNT(&chosen)==2 && CPU_ISSET(2,&chosen) && CPU_ISSET(5,&chosen));
++  assert(!sk_compact_mask(&allowed,3,&chosen) && !sk_compact_mask(&allowed,0,&chosen));
++  assert(sched_getaffinity(0,sizeof(before),&before)==0);
++  float base[8]={},q[8]={}; unsigned ids[1000]; float dist[1000];
++  assert(!seekdb_cuvs_build(nullptr,1000,8)); assert(!seekdb_cuvs_build(base,0,8));
++  assert(!seekdb_cuvs_build(base,LONG_MAX,LONG_MAX));
++  for(int stage=8;stage<=9;++stage) { fail_stage=stage;assert(!seekdb_cuvs_build(base,1000,8));fail_stage=0;clean(); }
++  for(int stage=1;stage<=4;++stage) {
++    fail_stage=stage; assert(!seekdb_cuvs_build(base,1000,8)); fail_stage=0; clean();
++    assert(sched_getaffinity(0,sizeof(after),&after)==0 && CPU_EQUAL(&before,&after));
++  }
++  void *h=seekdb_cuvs_build(base,1000,8); assert(h);
++  assert(sched_getaffinity(0,sizeof(after),&after)==0 && CPU_EQUAL(&before,&after));
++  for(int i=0;i<1000;++i) assert(!seekdb_cuvs_search(h,q,1,10,ids,dist));
++  assert(alloc_calls==3 && params_calls==1); assert(ids[9]==9 && dist[9]==9);
++  assert(!seekdb_cuvs_search(h,q,1,100,ids,dist)); assert(alloc_calls==5);
++  assert(!seekdb_cuvs_search(h,q,1,300,ids,dist));
++  assert(!seekdb_cuvs_search(h,q,1,10,ids,dist)); // reset itopk after a larger call
++  assert(seekdb_cuvs_search(h,q,0,10,ids,dist));
++  assert(seekdb_cuvs_search(h,q,LONG_MAX,10,ids,dist));
++  assert(seekdb_cuvs_search(h,q,1,1001,ids,dist));
++  assert(seekdb_cuvs_search(h,q,1,10,nullptr,dist));
++  fail_copy=copies+3; assert(seekdb_cuvs_search(h,q,1,10,ids,dist)==17); fail_copy=-1;
++  assert(!seekdb_cuvs_search(h,q,1,10,ids,nullptr));
++  std::vector<std::thread> threads;
++  for(int t=0;t<4;++t) threads.emplace_back([&]{ unsigned x[10];float y[10];for(int i=0;i<100;++i) assert(!seekdb_cuvs_search(h,q,1,10,x,y)); });
++  for(auto &t:threads) t.join(); seekdb_cuvs_free(h); clean();
++  h=seekdb_cuvs_build(base,1000,8);
++  assert(!seekdb_cuvs_search(h,q,1,10,ids,dist));
++  const auto retained=allocations;
++  std::vector<float> large_query(600000*8), large_dist(600000);
++  std::vector<unsigned> large_ids(600000);
++  assert(!seekdb_cuvs_search(h,large_query.data(),600000,1,large_ids.data(),large_dist.data()));
++  assert(allocations==retained); // >16 MiB request must not remain in cache
++  seekdb_cuvs_free(h); clean();
++  for(int offset=1;offset<=3;++offset) {
++    h=seekdb_cuvs_build(base,1000,8); fail_alloc=alloc_calls+offset;
++    assert(seekdb_cuvs_search(h,q,1,10,ids,dist)==9+offset); fail_alloc=-1;
++    assert(!seekdb_cuvs_search(h,q,1,10,ids,dist)); seekdb_cuvs_free(h); clean();
++  }
++  h=seekdb_cuvs_build(base,1000,8); fail_stage=5;
++  assert(seekdb_cuvs_search(h,q,1,10,ids,dist)==14); fail_stage=0;
++  assert(!seekdb_cuvs_search(h,q,1,10,ids,dist)); fail_stage=6;
++  assert(seekdb_cuvs_search(h,q,1,10,ids,dist)==15); fail_stage=0;
++  assert(!seekdb_cuvs_search(h,q,1,10,ids,dist)); seekdb_cuvs_free(h); clean();
++  h=seekdb_cuvs_build(base,1000,8);fail_stage=7;
++  assert(seekdb_cuvs_search(h,q,1,10,ids,dist)==18);fail_stage=0;
++  assert(!seekdb_cuvs_search(h,q,1,10,ids,dist));
++  assert(!seekdb_cuvs_serialize(h,"mock"));seekdb_cuvs_free(h);clean();
++  // Destroy must wait for the executing job and drain registered slot waiters.
++  h=seekdb_cuvs_build(base,1000,8);hold_search=true;
++  threads.clear();std::atomic<int> completed{0};
++  for(int i=0;i<4;++i) threads.emplace_back([&]{ unsigned x[10];float y[10];
++    int rc=seekdb_cuvs_search(h,q,1,10,x,y);assert(rc==0 || rc==1);++completed; });
++  auto *worker=(sk_worker *)h;
++  for(;;) {
++    pthread_mutex_lock(&worker->control);unsigned entered=worker->active;
++    pthread_mutex_unlock(&worker->control);
++    if(entered==4 && active.load()==1)break;std::this_thread::yield();
++  }
++  std::thread destroy([&]{seekdb_cuvs_free(h);});
++  for(;;) {
++    pthread_mutex_lock(&worker->control);bool stopping=worker->stopping;
++    pthread_mutex_unlock(&worker->control);if(stopping)break;std::this_thread::yield();
++  }
++  hold_search=false;
++  for(auto &t:threads)t.join();destroy.join();assert(completed==4);clean();
++  assert(!seekdb_cuvs_deserialize("mock",1001,8)); clean();
++  h=seekdb_cuvs_deserialize("mock",1000,8); assert(h);
++  assert(!seekdb_cuvs_search(h,q,1,10,ids,dist)); seekdb_cuvs_free(h); clean();
++  puts("TEST_ONLY PASS: bounded worker/device/stack ownership, sync errors, shutdown drains active/waiters, allocation reuse/growth, exact parameters, invalid shapes, copy/allocation errors, retry, concurrency, reload cleanup. GPU/Recall/performance NOT TESTED.");
++}

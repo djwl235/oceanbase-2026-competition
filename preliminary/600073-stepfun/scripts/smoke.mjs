@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+const BASE = process.env.COURSE_API || 'http://127.0.0.1:8879';
+const name = `smoke_${Date.now()}`, other = name + '_other';
+const checks = [];
+const request = async (path, method = 'GET', body) => {
+  const response = await fetch(`${BASE}/api/${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const value = await response.json();
+  return { status: response.status, ...value };
+};
+const e = index => Array.from({ length: 384 }, (_, i) => i === index ? 1 : 0);
+const row = { docId: 'smoke-atomic', title: 'Atomic commit', index: 0, content: 'atomic commit coordinates transaction participants', vector: e(0) };
+const health = await request('health');
+assert.equal(health.storage, 'seekdb'); assert.equal(health.sdk, 'seekdb-js'); checks.push('real seekdb-js connection');
+for (const collection of [name, other]) assert.equal((await request('collections', 'POST', { name: collection, dtype: 'q8' })).status, 200);
+let result = await request('ingest', 'POST', { collection: name, dtype: 'q8', records: [row] });
+assert.equal(result.imported, 1); assert.equal(result.chunks, 1); checks.push('real vector/text storage and visible count');
+result = await request('search', 'POST', { collection: name, dtype: 'q8', query: 'atomic', vector: e(0), topk: 3 });
+assert.equal(result.status, 200); assert.equal(result.hits[0].doc_id, row.docId); assert.equal(result.candidateSqlStatements, 1);
+assert.ok(Number(result.hits[0].keyword_score) > 0); assert.equal(Number(result.hits[0].distance), 0);
+checks.push('one SQL executes vector and actual FULLTEXT candidate streams');
+assert.equal((await request('search', 'POST', { collection: other, dtype: 'q8', query: 'atomic', vector: e(0) })).hits.length, 0);
+checks.push('collection isolation');
+await request('ingest', 'POST', { collection: name, dtype: 'q8', records: [row] });
+assert.equal((await request(`stats?collection=${name}`)).chunks, 1); checks.push('idempotent document replacement');
+const modified = { ...row, content: 'serializable isolation prevents anomalies', vector: e(1) };
+await request('ingest', 'POST', { collection: name, dtype: 'q8', records: [modified] });
+result = await request('search', 'POST', { collection: name, dtype: 'q8', query: 'serializable', vector: e(1) });
+assert.equal(result.hits[0].content, modified.content); assert.ok(Number(result.hits[0].keyword_score) > 0); checks.push('incremental update and FULLTEXT refresh');
+assert.equal((await request('ingest', 'POST', { collection: name, dtype: 'q8', records: [{ ...row, vector: [0] }] })).status, 400);
+assert.equal((await request(`stats?collection=${name}`)).chunks, 1); checks.push('invalid vectors leave previous data intact');
+assert.equal((await request('search', 'POST', { collection: name, dtype: 'fp32', query: 'x', vector: e(1) })).status, 400); checks.push('model/precision namespace guard');
+await request('document', 'DELETE', { collection: name, docId: row.docId });
+assert.equal((await request(`stats?collection=${name}`)).chunks, 0); checks.push('source deletion');
+console.log(JSON.stringify({ status: 'PASSED', backend: health, checks, fixtureVectors: true,
+  scope: 'database/API correctness only; browser model inference and quality are separate' }, null, 2));

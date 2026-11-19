@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>拾证 - 每张复习卡，都有可回查的原文</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header class="header">
+        <div class="header-content">
+            <h1 class="brand">拾证</h1>
+            <p class="tagline">每张复习卡，都有可回查的原文</p>
+            <div class="stats" id="stats">
+                <span class="stat-item">资料: <strong id="stat-docs">0</strong></span>
+                <span class="stat-item">片段: <strong id="stat-chunks">0</strong></span>
+                <span class="stat-item">复习卡: <strong id="stat-cards">0</strong></span>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- Documents Section -->
+        <section class="panel" id="documents-panel">
+            <h2>资料库</h2>
+
+            <form id="import-form" class="import-form">
+                <div class="form-group">
+                    <label for="doc-course">课程</label>
+                    <input type="text" id="doc-course" required maxlength="128" placeholder="例如：数据结构">
+                </div>
+                <div class="form-group">
+                    <label for="doc-title">标题</label>
+                    <input type="text" id="doc-title" required maxlength="256" placeholder="文档标题">
+                </div>
+                <div class="form-group">
+                    <label for="doc-id">文档ID</label>
+                    <input type="text" id="doc-id" required maxlength="128" placeholder="唯一标识符">
+                </div>
+                <div class="form-group">
+                    <label for="doc-text">原文</label>
+                    <textarea id="doc-text" required maxlength="200000" rows="8" placeholder="粘贴课程原文..."></textarea>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">导入资料</button>
+                    <button type="button" class="btn btn-secondary" id="load-example">加载示例</button>
+                </div>
+            </form>
+
+            <div class="document-list" id="document-list">
+                <h3>已导入资料</h3>
+                <div id="documents-container" class="empty-state">暂无资料，请导入或加载示例</div>
+            </div>
+        </section>
+
+        <!-- Search Section -->
+        <section class="panel" id="search-panel">
+            <h2>检索</h2>
+            <div class="search-form">
+                <div class="form-group">
+                    <label for="search-q">关键词</label>
+                    <input type="text" id="search-q" placeholder="输入搜索关键词..." maxlength="512">
+                </div>
+                <div class="form-group">
+                    <label for="search-course">课程筛选</label>
+                    <select id="search-course">
+                        <option value="">全部课程</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="search-topk">结果数量</label>
+                    <select id="search-topk">
+                        <option value="8" selected>8条</option>
+                        <option value="16">16条</option>
+                        <option value="32">32条</option>
+                        <option value="50">50条</option>
+                    </select>
+                </div>
+                <button type="button" class="btn btn-primary" id="search-btn">关键词检索</button>
+            </div>
+
+            <div class="search-results" id="search-results">
+                <div id="results-container" class="empty-state">输入关键词开始检索</div>
+            </div>
+        </section>
+
+        <!-- Cards Section -->
+        <section class="panel" id="cards-panel">
+            <h2>复习卡</h2>
+            <div class="cards-filter">
+                <div class="form-group">
+                    <label for="card-course">课程</label>
+                    <select id="card-course">
+                        <option value="">全部课程</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="card-status">状态</label>
+                    <select id="card-status">
+                        <option value="">全部状态</option>
+                        <option value="new">新建</option>
+                        <option value="learning">学习中</option>
+                        <option value="mastered">已掌握</option>
+                    </select>
+                </div>
+                <button type="button" class="btn btn-primary" id="refresh-cards">刷新</button>
+            </div>
+
+            <div class="cards-list" id="cards-list">
+                <div id="cards-container" class="empty-state">暂无复习卡，从检索结果创建</div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Evidence Modal -->
+    <div class="modal" id="evidence-modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>完整证据</h3>
+                <button class="modal-close" id="close-evidence">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="evidence-meta">
+                    <p><strong>文档:</strong> <span id="evidence-doc"></span></p>
+                    <p><strong>课程:</strong> <span id="evidence-course"></span></p>
+                    <p><strong>版本:</strong> <span id="evidence-revision"></span></p>
+                    <p><strong>引用:</strong> <span id="evidence-citation"></span></p>
+                </div>
+                <div class="evidence-text" id="evidence-text"></div>
+                <div class="evidence-actions">
+                    <button class="btn btn-primary" id="create-card-btn">创建复习卡</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Card Modal -->
+    <div class="modal" id="card-modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>创建复习卡</h3>
+                <button class="modal-close" id="close-card">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="card-form">
+                    <div class="form-group">
+                        <label for="card-id-input">卡片ID</label>
+                        <input type="text" id="card-id-input" required maxlength="64" placeholder="UUID 或 1-64 位字母数字/._-">
+                    </div>
+                    <div class="form-group">
+                        <label for="card-prompt">问题</label>
+                        <textarea id="card-prompt" required maxlength="500" rows="3" placeholder="你想复习的问题..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="card-answer">答案</label>
+                        <textarea id="card-answer" required maxlength="5000" rows="6" placeholder="你的答案..."></textarea>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary">保存</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Review Card Modal -->
+    <div class="modal" id="review-modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>复习卡片</h3>
+                <button class="modal-close" id="close-review">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="review-card-detail">
+                    <div class="review-question">
+                        <h4>问题</h4>
+                        <p id="review-prompt"></p>
+                    </div>
+                    <div class="review-answer">
+                        <h4>答案 <button class="btn-link" id="toggle-answer">展开/收起</button></h4>
+                        <div id="review-answer-text" style="display: none;"></div>
+                    </div>
+                    <div class="review-source">
+                        <h4>来源</h4>
+                        <p id="review-source-info"></p>
+                    </div>
+                    <div class="review-evidence">
+                        <h4>原始证据</h4>
+                        <div id="review-evidence-text" class="evidence-snapshot"></div>
+                    </div>
+                    <div class="review-status">
+                        <p><strong>状态:</strong> <span id="review-status"></span></p>
+                        <p><strong>复习次数:</strong> <span id="review-count"></span></p>
+                        <p id="review-expired" class="expired-warning" style="display: none;">⚠️ 此卡片已过期，无法继续复习</p>
+                    </div>
+                    <div class="review-actions" id="review-actions">
+                        <button class="btn btn-secondary" id="btn-learning">继续学习</button>
+                        <button class="btn btn-primary" id="btn-mastered">已掌握</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Document Detail Modal -->
+    <div class="modal" id="document-modal" style="display: none;">
+        <div class="modal-content modal-large">
+            <div class="modal-header">
+                <h3>文档详情</h3>
+                <button class="modal-close" id="close-document">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="document-detail">
+                    <p><strong>ID:</strong> <span id="detail-doc-id"></span></p>
+                    <p><strong>标题:</strong> <span id="detail-title"></span></p>
+                    <p><strong>课程:</strong> <span id="detail-course"></span></p>
+                    <p><strong>版本:</strong> <span id="detail-revision"></span></p>
+                    <div class="document-text">
+                        <h4>原文</h4>
+                        <pre id="detail-text"></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast" id="toast" style="display: none;">
+        <span id="toast-message"></span>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>

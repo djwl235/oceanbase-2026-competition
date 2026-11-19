@@ -1,0 +1,2 @@
+powercontext[builtin] @ git+https://github.com/oceanbase/powercontext.git@dab240063bfcfa7917898dc44da4baadb3747bd0
+pytest==9.0.2

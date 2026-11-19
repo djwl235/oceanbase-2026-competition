@@ -1,0 +1,10 @@
+{
+  "project_id": "course-search-maintenance",
+  "test_command": ["{python}", "-m", "unittest", "-v", "test_catalog.py"],
+  "units": [
+    {"unit_id":"course-query-contract","version":1,"kind":"spec","status":"deprecated","path":"spec-v1.md","title":"课程 course filter 旧决策"},
+    {"unit_id":"course-query-contract","version":2,"kind":"spec","status":"active","path":"spec-v2.md","title":"课程 course filter 当前契约"},
+    {"unit_id":"course-query-implementation","version":1,"kind":"code","status":"active","path":"catalog.py","title":"课程 course filter 源码","symbol":"search_courses"},
+    {"unit_id":"course-query-tests","version":1,"kind":"test","status":"active","path":"test_catalog.py","title":"课程 course filter 功能与回归测试","symbol":"CourseSearchTests"}
+  ]
+}

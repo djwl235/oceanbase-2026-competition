@@ -1,0 +1,8 @@
+*
+!game.py
+!rules.py
+!server.py
+!story.py
+!story_rules.py
+!Dockerfile
+!requirements-runtime.lock.txt
