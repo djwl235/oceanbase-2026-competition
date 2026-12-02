@@ -31,6 +31,7 @@ JSONL
 
 ~~~bash
 docker build -t minivectordb:local .
+data="$(mktemp -d)"
 docker run --rm -i --mount "type=bind,src=$data,dst=/data" minivectordb:local
 ~~~
 
