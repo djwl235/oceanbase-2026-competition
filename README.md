@@ -15,17 +15,15 @@
 
 ### 初赛全国英雄榜
 
-官方初赛接口每页显示一队，第 208 页返回本队记录。两张截图分别保留页码及本队得分、队名和学校。 [官方初赛榜单记录](https://openwebapi.oceanbase.com/api/techcamp/testplatform/score/queryCompetitionScoreList?rpcFromType=0&pageNo=208&pageSize=1&campId=21&scoreType=0)
+榜单截图中的红框标出本队第 208 位、620.000 分和学校。 [官方初赛榜单记录](https://openwebapi.oceanbase.com/api/techcamp/testplatform/score/queryCompetitionScoreList?rpcFromType=0&pageNo=208&pageSize=1&campId=21&scoreType=0)
 
-![初赛榜单一页一队，第 208 页](assets/rankings/2026-12-08/preliminary-official-position-crop.jpg)
-
-![初赛成绩 620.000，雏草姬万岁，东北大学](assets/rankings/2026-12-08/preliminary-official-team-crop.jpg)
+![初赛全国英雄榜第 208 位，雏草姬万岁，东北大学，620.000 分](assets/rankings/2026-12-08/preliminary-leaderboard.png)
 
 ### 加赛综合榜
 
 官方接口的综合名次为第 85，性能单项第 50，结果序号 3836，榜单状态为暂定。 [官方加赛榜单记录](https://openwebapi.oceanbase.com/api/techcamp/testplatform/playoff/leaderboard?questionId=600081&board=combined&pageNo=86&pageSize=1) · [加赛规则](https://ask.oceanbase.com/t/topic/35653700)
 
-![加赛综合榜暂定第 85，初赛 620 加赛 15.5 综合 635.5](assets/rankings/2026-12-08/playoff-official-team-crop.jpg)
+![加赛综合榜暂定第 85，初赛 620 加赛 15.5 综合 635.5](assets/rankings/2026-12-08/playoff-leaderboard.jpg)
 
 ## 初赛
 
