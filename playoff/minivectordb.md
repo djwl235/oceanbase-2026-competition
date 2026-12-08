@@ -35,6 +35,8 @@ data="$(mktemp -d)"
 docker run --rm -i --mount "type=bind,src=$data,dst=/data" minivectordb:local
 ~~~
 
+运行握手、过滤 Top-K、失败批次、事务回滚和复用数据目录重启的完整示例，见 [djwl235 的运行复现记录](../competition-contributions/djwl235-minivectordb-run.md)。
+
 ## 验证
 
 以下用例覆盖 SQL 与协议、向量解析、Top-K 正确性、进程崩溃恢复和随机操作交叉检查。压测使用合成数据，并用 Python 暴力搜索抽查精确检索结果。
