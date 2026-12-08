@@ -4,6 +4,29 @@
 
 这是单独的公开复现仓库，收录初赛 11 题和加赛 MiniVectorDB 的复现入口，初赛正式总分为 **620/620**。生态项目可从各自目录运行，内核项目使用固定上游提交和源码补丁还原。 [赛事主页](https://open.oceanbase.com/train/detail/21)
 
+## 比赛排名
+
+2026 年 12 月 8 日从 OceanBase 官方榜单核对，队伍为 **雏草姬万岁**（东北大学）。
+
+| 榜单 | 名次 | 得分 |
+| --- | --- | --- |
+| 初赛全国英雄榜 | 第 **208** 位 / 922 队 | **620.000 / 620** |
+| 加赛综合榜（暂定） | 并列第 **85** 名 / 261 队 | **635.5**（初赛 620 ＋ 加赛 15.5） |
+
+### 初赛全国英雄榜
+
+官方初赛接口每页显示一队，第 208 页返回本队记录。两张截图分别保留页码及本队得分、队名和学校。 [官方初赛榜单记录](https://openwebapi.oceanbase.com/api/techcamp/testplatform/score/queryCompetitionScoreList?rpcFromType=0&pageNo=208&pageSize=1&campId=21&scoreType=0)
+
+![初赛榜单一页一队，第 208 页](assets/rankings/2026-12-08/preliminary-official-position-crop.jpg)
+
+![初赛成绩 620.000，雏草姬万岁，东北大学](assets/rankings/2026-12-08/preliminary-official-team-crop.jpg)
+
+### 加赛综合榜
+
+官方接口的综合名次为第 85，性能单项第 50，结果序号 3836，榜单状态为暂定。 [官方加赛榜单记录](https://openwebapi.oceanbase.com/api/techcamp/testplatform/playoff/leaderboard?questionId=600081&board=combined&pageNo=86&pageSize=1) · [加赛规则](https://ask.oceanbase.com/t/topic/35653700)
+
+![加赛综合榜暂定第 85，初赛 620 加赛 15.5 综合 635.5](assets/rankings/2026-12-08/playoff-official-team-crop.jpg)
+
 ## 初赛
 
 | 题号 | 题目与入口 | 运行方式 | 验证结果 |
@@ -27,4 +50,4 @@
 | [MiniVectorDB · 600081](playoff/minivectordb.md) | 在仓库根目录使用 CMake 或 Docker 构建，通过 JSON Lines 执行 SQL 和向量检索 | CMake、PGO、官方公开用例 20/20 和崩溃恢复通过 |
 | [MiniVectorDB · 性能与 Prompt 实验](playoff/minivectordb.md#prompt-专项实验) | 使用固定随机种子的合成负载和公开用例复核查询正确性、性能及持久化 | 精确检索与 Python 暴力搜索抽查一致 |
 
-各题页面注明构建要求、具体命令与验证范围。平台记分、账号配置和原始开发记录由队伍单独存档。贡献归属和上游许可见 [版权声明](COPYRIGHT.md)。
+各题页面注明构建要求、具体命令与验证范围。平台原始回执、账号配置和开发记录由队伍单独存档。贡献归属和上游许可见 [版权声明](COPYRIGHT.md)。
