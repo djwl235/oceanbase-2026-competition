@@ -37,7 +37,7 @@
 
 seekdb 的 AI 函数、文件表函数、AI 列，以及 MiniVectorDB 的实现和精确检索优化，保留赛时 Git 作者名 `djwl`。 [seekdb SQL](preliminary/600069-seekdb-sql/) · [PowerContext](preliminary/600070-powercontext/) · [MiniVectorDB](playoff/minivectordb.md)
 
-成员可使用自己的 GitHub 账号提交个人赛时工作说明，列出日期、实际职责、成果及可查证据。贡献说明和可公开的附件放在 `competition-contributions/`，提交 PR 合并到 `main` 后可从原提交查到作者。公开归档的补录日期在 PR 中保留。 [公开归档 PR](https://github.com/yumingjs/oceanbase-2026-competition/pulls?q=is%3Apr)
+成员可使用自己的 GitHub 账号提交赛时工作说明，也可补充赛后复现记录或榜单核对记录。材料放在 `competition-contributions/`，注明实际工作日期及可查证据。PR 合并到 `main` 后可从原提交查到作者。团队赛事成绩见上方榜单，公开归档贡献见本仓库的提交和 PR。 [公开归档 PR](https://github.com/yumingjs/oceanbase-2026-competition/pulls?q=is%3Apr)
 
 ## 初赛
 
