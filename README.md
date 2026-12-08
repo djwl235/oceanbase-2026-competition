@@ -25,17 +25,19 @@
 
 ![加赛综合榜暂定第 85，初赛 620 加赛 15.5 综合 635.5](assets/rankings/2026-12-08/playoff-leaderboard.jpg)
 
-## 课程复现分工
+## 比赛分工与团队成果
 
-期末复现覆盖三个模块。每位成员采用同一验收口径，分别完成环境与运行、结果与边界验证、复核与汇报三项任务，每项 4 个工作单位。提交和验收后以实际合并的 PR 核对完成情况。
+雏草姬万岁由东北大学三位学生组成。初赛和加赛成绩均按队伍公布。课程报告拟将共同比赛成果按三位成员各 **1/3** 申请认定，具体按任课教师的评分办法执行。
 
-| 负责人 | 复现模块 | 运行和验证 | 交付文件 |
-| --- | --- | --- | --- |
-| 队长 | [MiniVectorDB](playoff/minivectordb.md) | CMake 构建，验证精确 Top-K 和崩溃恢复 | `course-evidence/minivectordb.md` |
-| Liangyu Kong | [Dify 异界档案馆](preliminary/600076-dify/) | 运行主 DSL 和档案后端测试，验证玩家隔离与重启恢复 | `course-evidence/dify.md` |
-| 阶跃星辰复现负责人 | [阶跃星辰课程证据库](preliminary/600073-stepfun/) | 执行规则测试和 Vite 构建，验证集合隔离与无效向量输入 | `course-evidence/stepfun.md` |
+| 参赛成员 | 可核对的比赛工作 | 团队成果申请份额 |
+| --- | --- | ---: |
+| 队长 `djwl235` | 担任赛事队长并合并加赛 Prompt 实验材料 PR。 | **1/3** |
+| Liangyu Kong `yumingjs` | 提交 PowerContext 核心与 PDF 改进、Dify 等生态题、全文索引和 AMD 优化，提交加赛 Prompt 实验材料。 | **1/3** |
+| 同队成员 | 赛事名单录有参赛身份，具体赛时工作由本人补录。 | **1/3** |
 
-每份记录列出执行者的 GitHub 账号、源码提交、环境和命令，保留实际输出与一项边界检查。MiniVectorDB 负责人复核 Dify，Dify 负责人复核阶跃星辰，阶跃星辰负责人复核 MiniVectorDB。成员使用各自的 GitHub 账号向本仓库 `main` 提交 PR。 [PR 记录](https://github.com/yumingjs/oceanbase-2026-competition/pulls?q=is%3Apr)
+seekdb 的 AI 函数、文件表函数、AI 列，以及 MiniVectorDB 的实现和精确检索优化，保留赛时 Git 作者名 `djwl`。 [seekdb SQL](preliminary/600069-seekdb-sql/) · [PowerContext](preliminary/600070-powercontext/) · [MiniVectorDB](playoff/minivectordb.md)
+
+成员可使用自己的 GitHub 账号提交个人赛时工作说明，列出日期、实际职责、成果及可查证据。贡献说明和可公开的附件放在 `competition-contributions/`，提交 PR 合并到 `main` 后可从原提交查到作者。公开归档的补录日期在 PR 中保留。 [公开归档 PR](https://github.com/yumingjs/oceanbase-2026-competition/pulls?q=is%3Apr)
 
 ## 初赛
 
