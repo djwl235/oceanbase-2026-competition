@@ -27,15 +27,15 @@
 
 ## 比赛分工与团队成果
 
-雏草姬万岁由东北大学三位学生组成。初赛和加赛成绩均按队伍公布。课程报告拟将共同比赛成果按三位成员各 **1/3** 申请认定，具体按任课教师的评分办法执行。
+课程报告将已完成的初赛 11 题和加赛成果分成三组。每人负责一组的技术说明、证据核对和答辩，每组包含四项成果，按 **1/3** 登记团队成果申请份额。
 
-| 参赛成员 | 可核对的比赛工作 | 团队成果申请份额 |
+| 参赛成员 | 负责的比赛成果 | 团队成果申请份额 |
 | --- | --- | ---: |
-| 队长 `djwl235` | 担任赛事队长并合并加赛 Prompt 实验材料 PR。 | **1/3** |
-| Liangyu Kong `yumingjs` | 提交 PowerContext 核心与 PDF 改进、Dify 等生态题、全文索引和 AMD 优化，提交加赛 Prompt 实验材料。 | **1/3** |
-| 同队成员 | 赛事名单录有参赛身份，具体赛时工作由本人补录。 | **1/3** |
+| 张柏梁 `djwl235` | **数据库功能与加赛引擎**<br>① [seekdb SQL 扩展](preliminary/600069-seekdb-sql/)<br>② [seekdb 基础实践](preliminary/600071-seekdb-practice/)<br>③ [MiniVectorDB 的 SQL 与 JSON Lines 协议](playoff/minivectordb.md#构建与运行)<br>④ [MiniVectorDB 的事务与崩溃恢复](playoff/minivectordb.md#验证) | **1/3** |
+| 孔梁宇 `yumingjs` | **上下文、索引与检索性能**<br>① [PowerContext 核心与 PDF 检索](preliminary/600070-powercontext/)<br>② [AMD 向量索引](preliminary/600072-amd/)<br>③ [seekdb 全文索引优化](preliminary/600080-seekdb-fts/)<br>④ [MiniVectorDB 精确 Top-K 与 PGO](playoff/minivectordb.md) | **1/3** |
+| 张苗苗 | **生态应用与 Prompt 实验**<br>① [Dify](preliminary/600076-dify/)与 [MiniMax](preliminary/600077-minimax/)<br>② [阶跃星辰](preliminary/600073-stepfun/)与[高德地图](preliminary/600074-gaode/)<br>③ [ModelScope](preliminary/600075-modelscope/)与 [Qoder](preliminary/600078-qoder/)<br>④ [加赛 Prompt 专项实验](playoff/minivectordb.md#prompt-专项实验) | **1/3** |
 
-seekdb 的 AI 函数、文件表函数、AI 列，以及 MiniVectorDB 的实现和精确检索优化，保留赛时 Git 作者名 `djwl`。 [seekdb SQL](preliminary/600069-seekdb-sql/) · [PowerContext](preliminary/600070-powercontext/) · [MiniVectorDB](playoff/minivectordb.md)
+表中列的是课程汇报分工。赛时个人的开发、评测和合并记录按原始提交与 PR 核对。加赛 Prompt 实验 PR 由 `yumingjs` 提交、`djwl235` 合并。seekdb SQL 扩展与 MiniVectorDB 的相关实现保留原 Git 作者名 `djwl`。
 
 成员可使用自己的 GitHub 账号提交赛时工作说明，也可补充赛后复现记录或榜单核对记录。材料放在 `competition-contributions/`，注明实际工作日期及可查证据。PR 合并到 `main` 后可从原提交查到作者。团队赛事成绩见上方榜单，公开归档贡献见本仓库的提交和 PR。 [公开归档 PR](https://github.com/yumingjs/oceanbase-2026-competition/pulls?q=is%3Apr)
 
