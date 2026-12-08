@@ -35,8 +35,6 @@
 | 孔梁宇 `yumingjs` | **上下文、索引与检索性能**<br>① [PowerContext 核心与 PDF 检索](preliminary/600070-powercontext/)<br>② [AMD 向量索引](preliminary/600072-amd/)<br>③ [seekdb 全文索引优化](preliminary/600080-seekdb-fts/)<br>④ [MiniVectorDB 精确 Top-K 与 PGO](playoff/minivectordb.md) | **1/3** |
 | 张苗苗 | **生态应用与 Prompt 实验**<br>① [Dify](preliminary/600076-dify/)与 [MiniMax](preliminary/600077-minimax/)<br>② [阶跃星辰](preliminary/600073-stepfun/)与[高德地图](preliminary/600074-gaode/)<br>③ [ModelScope](preliminary/600075-modelscope/)与 [Qoder](preliminary/600078-qoder/)<br>④ [加赛 Prompt 专项实验](playoff/minivectordb.md#prompt-专项实验) | **1/3** |
 
-表中列的是课程汇报分工。赛时个人的开发、评测和合并记录按原始提交与 PR 核对。加赛 Prompt 实验 PR 由 `yumingjs` 提交、`djwl235` 合并。seekdb SQL 扩展与 MiniVectorDB 的相关实现保留原 Git 作者名 `djwl`。
-
 成员可使用自己的 GitHub 账号提交赛时工作说明，也可补充赛后复现记录或榜单核对记录。材料放在 `competition-contributions/`，注明实际工作日期及可查证据。PR 合并到 `main` 后可从原提交查到作者。团队赛事成绩见上方榜单，公开归档贡献见本仓库的提交和 PR。 [公开归档 PR](https://github.com/yumingjs/oceanbase-2026-competition/pulls?q=is%3Apr)
 
 ## 初赛
